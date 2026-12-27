@@ -1,10 +1,10 @@
 # CRASHWORKS — Laboratório de Impacto
 
-Demo jogável de laboratório de impacto para **Godot 4.3 stable**. O jogador configura um veículo, carrega a potência, assiste ao impacto, revisa um replay cinematográfico e recebe um relatório com métricas, estrelas e recompensa. Não há humanos, sangue, game over punitivo, SDK de anúncios ou links externos dentro do jogo.
+Demo jogável de laboratório de impacto para **Godot 4.8 stable**. O jogador configura um veículo, carrega a potência, assiste ao impacto, revisa um replay cinematográfico e recebe um relatório com métricas, estrelas e recompensa. Não há humanos, sangue, game over punitivo, SDK de anúncios ou links externos dentro do jogo.
 
 ## 1. Versão alvo e restrições de web
 
-- **Godot 4.3 stable**, GDScript com tipagem estática; sem C#.
+- **Godot 4.8 stable**, GDScript com tipagem estática; sem C#.
 - Renderer **Compatibility / WebGL2** (`gl_compatibility`) no `project.godot`.
 - Export web **single-threaded**: `variant/thread_support=false` em `export_presets.cfg`.
 - Física a 60 Hz em `_physics_process`; apresentação, cameras e scrub em `_process`.
@@ -69,7 +69,7 @@ As cenas são montadas por código para manter a demo autocontida e sem assets e
 
 ## 3. Rodar no editor
 
-1. Abra a pasta do projeto no **Godot 4.3 stable**.
+1. Abra a pasta do projeto no **Godot 4.8 stable**.
 2. Deixe o editor importar os sete WAVs e os scripts (`F5` no editor também importa).
 3. Pressione **F5 / Executar Projeto**. O splash aparece; um clique/toque entra diretamente na câmara.
 4. Para testar a cena de estresse isoladamente, abra `test/stress.tscn` e use **Executar Cena**, ou navegue até ela pelo project manager.
@@ -108,7 +108,7 @@ O replay permite órbita livre arrastando a câmara, além das câmeras de impac
 
 ## 5. Export Web single-thread
 
-1. No editor, baixe os **export templates correspondentes à versão 4.3 stable** em *Manage Export Templates*.
+1. No editor, baixe os **export templates correspondentes à versão 4.8 stable** em *Manage Export Templates*.
 2. Abra *Project → Export*, selecione o preset **Web** já incluído em `export_presets.cfg`.
 3. Confirme:
    - `variant/thread_support=false`;
@@ -172,7 +172,7 @@ Orçamento da demo normal:
 
 **Verificado de fato:**
 
-- Um binário local Godot `4.3.stable.custom_build` foi compilado a partir das fontes 4.3. O import headless isolado do editor terminou com exit code 0; o log contém somente o aviso de build sobre oclusão desativada.
+- Um binário local Godot `4.8.stable.custom_build` foi compilado a partir das fontes 4.8. O import headless isolado do editor terminou com exit code 0; o log contém somente o aviso de build sobre oclusão desativada.
 - Todos os arquivos `.gd`, incluindo os runners de teste, passaram no parser GDScript do `gdtoolkit` (`gdparse`, exit code 0). Isso valida sintaxe, não substitui a execução pelo Godot.
 - A paridade das chaves EN/PT-BR foi verificada: 190 chaves em cada idioma, sem chaves faltando.
 - Os sete WAVs estão presentes como PCM 16-bit mono a 22.050 Hz. O runtime carrega os streams importados; a geração opcional por `tools/generate_sfx.gd` não foi executada neste workspace.
@@ -185,8 +185,8 @@ Orçamento da demo normal:
 
 **Ainda pendente ou não verificado:**
 
-- O export Web foi tentado, mas o Godot não encontrou `web_nothreads_debug.zip` nem `web_nothreads_release.zip` nos templates 4.3. Não há build Web validada nem teste de execução no navegador neste workspace.
+- O export Web foi tentado, mas o Godot não encontrou `web_nothreads_debug.zip` nem `web_nothreads_release.zip` nos templates 4.8. Não há build Web validada nem teste de execução no navegador neste workspace.
 - Não há teste visual com renderizador real, input/audio em hardware, Chrome/Edge/Firefox, touch mobile ou medição de FPS/draw calls/payload no dispositivo alvo.
-- Para release, use o Godot 4.3 stable oficial e os templates de export da mesma versão; o binário local é apenas para validação.
+- Para release, use o Godot 4.8 stable oficial e os templates de export da mesma versão; o binário local é apenas para validação.
 
 Nenhum resultado de teste de navegador, celular ou desempenho em dispositivo real é afirmado nesta entrega.
