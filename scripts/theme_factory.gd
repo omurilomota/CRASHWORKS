@@ -163,7 +163,7 @@ static func label_3d(parent: Node3D, text_value: String, position_value: Vector3
 
 
 static func lock_joint(joint: Generic6DOFJoint3D) -> void:
-	# Godot 4.3 Generic6DOFJoint3D axis API. Zero limits lock each axis.
+	# Godot 4.8 Generic6DOFJoint3D axis API. Zero limits lock each axis.
 	joint.set_flag_x(Generic6DOFJoint3D.FLAG_ENABLE_LINEAR_LIMIT, true)
 	joint.set_param_x(Generic6DOFJoint3D.PARAM_LINEAR_LOWER_LIMIT, 0.0)
 	joint.set_param_x(Generic6DOFJoint3D.PARAM_LINEAR_UPPER_LIMIT, 0.0)
