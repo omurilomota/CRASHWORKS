@@ -1,0 +1,46 @@
+; CRASHWORKS — Laboratório de Impacto
+; Target: Godot 4.3 stable. Compatibility renderer + single-threaded web export.
+config_version=5
+
+[application]
+
+config/name="CRASHWORKS — Laboratório de Impacto"
+run/main_scene="res://scenes/splash.tscn"
+config/features=PackedStringArray("4.3", "GL Compatibility")
+config/icon="res://icon.svg"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation="landscape"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+
+[physics]
+
+3d/default_gravity=9.81
+3d/default_gravity_vector=Vector3(0, -1, 0)
+common/physics_ticks_per_second=60
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=false
+pointing/emulate_mouse_from_touch=true
+
+[audio]
+
+buses/default_bus_layout="res://default_bus_layout.tres"
+
+[autoload]
+
+GameState="*res://autoload/game_state.gd"
+AudioManager="*res://autoload/audio_manager.gd"
+AdsBridge="*res://autoload/ads_bridge.gd"
+L10n="*res://autoload/l10n.gd"
+DebugOverlay="*res://autoload/debug_overlay.gd"

@@ -21,5 +21,14 @@ mono_crash.*.json
 
 # Export outputs
 *.exe
+build/
+*.wasm
+*.pck
+*.br
+*.gz
 # Uncomment if your project does not version PCK files as runtime dependencies.
 # *.pck
+
+# Local Python/tooling artifacts
+__pycache__/
+*.pyc
