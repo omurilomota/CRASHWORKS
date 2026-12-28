@@ -1,5 +1,10 @@
 class_name VehicleAssembly
 extends Node3D
+
+const ThemeFactory = preload("res://scripts/theme_factory.gd")
+const DummyRagdoll = preload("res://scripts/dummy_ragdoll.gd")
+const CrashMetrics = preload("res://scripts/crash_metrics.gd")
+
 ## A chassis rigid body plus jointed panels and wheels. The assembly root is a
 ## fixed staging transform; physics bodies are siblings under that root.
 

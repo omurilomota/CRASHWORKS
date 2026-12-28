@@ -1,5 +1,9 @@
 class_name CrashHUD
 extends CanvasLayer
+
+const ThemeFactory = preload("res://scripts/theme_factory.gd")
+const ContractBook = preload("res://scripts/contract_book.gd")
+
 ## Telemetry-style UI. All game text goes through L10n; numeric readouts and
 ## units are locale-neutral. Containers keep the chamber visible between panels.
 

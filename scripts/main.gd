@@ -1,4 +1,12 @@
 extends Node3D
+
+const LabWorld = preload("res://scripts/lab_world.gd")
+const CrashHUD = preload("res://scripts/hud.gd")
+const Obstacle = preload("res://scripts/obstacle.gd")
+const CrashMetrics = preload("res://scripts/crash_metrics.gd")
+const ContractBook = preload("res://scripts/contract_book.gd")
+const ReplayRecorder = preload("res://scripts/replay_recorder.gd")
+
 ## CRASHWORKS application state machine. The core loop is deliberately linear:
 ## LAB -> RUN -> REPLAY -> REPORT -> LAB, with instant restart from any phase.
 

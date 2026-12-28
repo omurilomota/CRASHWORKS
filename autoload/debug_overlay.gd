@@ -1,4 +1,7 @@
 extends CanvasLayer
+
+const ThemeFactory = preload("res://scripts/theme_factory.gd")
+
 ## F3 telemetry overlay. It is intentionally independent of the game HUD.
 
 var panel: PanelContainer

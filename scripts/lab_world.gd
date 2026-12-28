@@ -1,5 +1,15 @@
 class_name LabWorld
 extends Node3D
+
+const ThemeFactory = preload("res://scripts/theme_factory.gd")
+const VehicleAssembly = preload("res://scripts/vehicle_assembly.gd")
+const DummyRagdoll = preload("res://scripts/dummy_ragdoll.gd")
+const DebrisPool = preload("res://scripts/debris_pool.gd")
+const ReplayRecorder = preload("res://scripts/replay_recorder.gd")
+const Obstacle = preload("res://scripts/obstacle.gd")
+const CrashMetrics = preload("res://scripts/crash_metrics.gd")
+const ContractBook = preload("res://scripts/contract_book.gd")
+
 ## One test chamber, its physics assemblies, cameras, effects and replay snapshot.
 ## All simulation decisions that move bodies happen in _physics_process or in
 ## rigid-body callbacks; _process is reserved for presentation and replay scrub.
