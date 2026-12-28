@@ -1,4 +1,7 @@
 extends Node3D
+
+const ThemeFactory = preload("res://scripts/theme_factory.gd")
+
 ## Deliberately configurable stress scene. Unlike the demo chamber, this scene
 ## allows more than 70 bodies so a device can be measured before content release.
 

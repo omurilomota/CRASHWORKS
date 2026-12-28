@@ -1,5 +1,8 @@
 class_name DebrisPool
 extends Node3D
+
+const ThemeFactory = preload("res://scripts/theme_factory.gd")
+
 ## Fixed allocation pool: no runtime body allocation during a crash and no
 ## queue_free churn during repeated restarts. Inactive bodies stay hidden.
 

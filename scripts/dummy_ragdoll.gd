@@ -1,5 +1,8 @@
 class_name DummyRagdoll
 extends Node3D
+
+const ThemeFactory = preload("res://scripts/theme_factory.gd")
+
 ## Abstract crash-test robot made only from capsules, spheres and 6DOF joints.
 ## It contains no human model, face, blood, or gore assets.
 

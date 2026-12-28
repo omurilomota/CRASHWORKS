@@ -1,4 +1,7 @@
 extends Control
+
+const ThemeFactory = preload("res://scripts/theme_factory.gd")
+
 ## One-input portal entry. This is also the browser audio unlock gesture.
 
 var enter_button: Button

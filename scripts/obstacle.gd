@@ -1,5 +1,8 @@
 class_name Obstacle
 extends Node3D
+
+const ThemeFactory = preload("res://scripts/theme_factory.gd")
+
 ## Five placeable obstacle archetypes plus the fixed target wall. Static props
 ## break into pooled chunks; dynamic props receive real impulses.
 

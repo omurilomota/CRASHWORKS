@@ -33,6 +33,10 @@ func _ready() -> void:
 			var stream: Resource = load(path)
 			if stream is AudioStreamWAV:
 				streams[key] = stream
+			else:
+				push_warning("AudioManager: %s is not an AudioStreamWAV" % [path])
+		else:
+			push_warning("AudioManager: %s not found" % [path])
 	ambient_player = AudioStreamPlayer.new()
 	ambient_player.bus = "Ambient"
 	add_child(ambient_player)
@@ -44,6 +48,10 @@ func _ready() -> void:
 			wav.loop_begin = 0
 			wav.loop_end = int(wav.data.size() * 0.5)
 			ambient_player.stream = wav
+		else:
+			push_warning("AudioManager: ambient.wav is not an AudioStreamWAV")
+	else:
+		push_warning("AudioManager: ambient.wav not found")
 	muted = bool(GameState.get_setting("muted"))
 	_apply_mute()
 

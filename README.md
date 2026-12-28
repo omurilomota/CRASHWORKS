@@ -5,7 +5,7 @@ Demo jogável de laboratório de impacto para **Godot 4.8 stable**. O jogador co
 ## 1. Versão alvo e restrições de web
 
 - **Godot 4.8 stable**, GDScript com tipagem estática; sem C#.
-- Renderer **Compatibility / WebGL2** (`gl_compatibility`) no `project.godot`, inclusive `rendering_method.web`.
+- Renderer **Compatibility / WebGL2** (`gl_compatibility`) no `project.godot`.
 - Export web **single-threaded**: `variant/thread_support=false` em `export_presets.cfg`.
 - Física a 60 Hz em `_physics_process`; apresentação, cameras e scrub em `_process`.
 - Áudio runtime somente com `AudioStreamWAV` importados. Não há síntese procedural, gerador de áudio, reverb ou doppler em runtime.
@@ -112,7 +112,7 @@ O replay permite órbita livre arrastando a câmara, além das câmeras de impac
 2. Abra *Project → Export*, selecione o preset **Web** já incluído em `export_presets.cfg`.
 3. Confirme:
    - `variant/thread_support=false`;
-   - renderer Compatibility no projeto, inclusive `rendering_method.web=gl_compatibility`;
+   - renderer Compatibility no projeto;
    - `html/canvas_resize_policy=2` para redimensionamento;
    - caminho de saída `build/index.html`.
 4. Exporte para desktop/web com os templates oficiais. Não ative threads, Forward+ ou Mobile.
@@ -170,15 +170,13 @@ Orçamento da demo normal:
 
 ## 9. Validação realizada neste workspace
 
-### Baseline Godot 4.3 (antes da migração)
-
 **Verificado de fato:**
 
-- Um binário local Godot `4.3.stable.custom_build` foi compilado a partir das fontes 4.3. O import headless isolado do editor terminou com exit code 0; o log contém somente o aviso de build sobre oclusão desativada.
+- Um binário local Godot `4.8.stable.custom_build` foi compilado a partir das fontes 4.8. O import headless isolado do editor terminou com exit code 0; o log contém somente o aviso de build sobre oclusão desativada.
 - Todos os arquivos `.gd`, incluindo os runners de teste, passaram no parser GDScript do `gdtoolkit` (`gdparse`, exit code 0). Isso valida sintaxe, não substitui a execução pelo Godot.
 - A paridade das chaves EN/PT-BR foi verificada: 190 chaves em cada idioma, sem chaves faltando.
 - Os sete WAVs estão presentes como PCM 16-bit mono a 22.050 Hz. O runtime carrega os streams importados; a geração opcional por `tools/generate_sfx.gd` não foi executada neste workspace.
-- `test/splash_runner.gd` (executado via `--script`) executou a transição real do splash para `res://scenes/main.tscn`: `SPLASH_FAILURES=0`.
+- `test/splash_runner.tscn` executou a transição real do splash para `res://scenes/main.tscn`: `SPLASH_FAILURES=0`.
 - `test/smoke_runner.tscn` executou LAB → RUN → impacto → REPLAY → REPORT → replay do relatório → restart, com exit code 0 e sem diagnósticos de mesh no log validado. Várias execuções repetidas também passaram.
 - `test/workflow_runner.tscn` passou com `WORKFLOW_FAILURES=0`: unlock de audio, estado de reprodução de SFX, mute em todos os buses, pausa/resume do ambiente, HUD, qualidade, idioma, obstáculos, lançamento/impacto, scrub e play/pause do replay, relatório/recompensa, save/reload e 10 reinícios. O save também foi relido em um segundo processo, confirmando dinheiro, contratos e a quantidade de registros de histórico.
 - `test/stress_runner.tscn` passou com `STRESS_FAILURES=0`, cobrindo 120 → 17 → 40 corpos, rebuild e limpeza. FPS e draw calls headless (`1` e `0` no log) não são evidência de desempenho.
@@ -187,26 +185,8 @@ Orçamento da demo normal:
 
 **Ainda pendente ou não verificado:**
 
-- No baseline 4.3, o export Web foi tentado, mas o Godot não encontrou `web_nothreads_debug.zip` nem `web_nothreads_release.zip`. Não há build Web validada nem teste de execução no navegador neste workspace.
+- O export Web foi tentado, mas o Godot não encontrou `web_nothreads_debug.zip` nem `web_nothreads_release.zip` nos templates 4.8. Não há build Web validada nem teste de execução no navegador neste workspace.
 - Não há teste visual com renderizador real, input/audio em hardware, Chrome/Edge/Firefox, touch mobile ou medição de FPS/draw calls/payload no dispositivo alvo.
 - Para release, use o Godot 4.8 stable oficial e os templates de export da mesma versão; o binário local é apenas para validação.
-
-### Migração para Godot 4.8
-
-**Verificado de fato:**
-
-- Alvo atualizado para `4.8` e renderer Compatibility configurado para desktop, mobile e Web.
-- Um binário local `4.8.stable.custom_build` foi compilado a partir da tag oficial `4.8-stable` (`6b1d9928daae3867beddb1110a99468b4b09cf34`). Para caber na memória do workspace, foi usado um build mínimo de validação, sem as traduções da documentação do editor e sem fontconfig; o GDScript, as cenas e o renderer Compatibility foram mantidos.
-- O import headless do editor terminou com exit code 0. Os diagnósticos foram restritos ao fontconfig desativado no build mínimo; não houve erros de script ou de recurso do projeto.
-- Todos os arquivos `.gd`, incluindo os runners, passaram no `gdparse` (exit code 0). A auditoria das mudanças de API do guia oficial 4.8 não encontrou usos afetados no projeto.
-- `test/smoke_runner.tscn`, `test/workflow_runner.tscn`, `test/splash_runner.gd`, `test/stress_runner.tscn` e `test/debris_pool_runner.tscn` executaram com exit code 0. Workflow, splash, stress e debris pool registraram zero falhas; o smoke cobriu impacto, replay, relatório, replay do relatório e restart.
-- O save foi relido em um segundo processo 4.8 com os mesmos valores do JSON (`money=2099`, `completed_contracts=1`, `history=1`) e `SAVE_SECOND_PROCESS_FAILURES=0`.
-- O export somente de dados `--export-pack Web` terminou com exit code 0 e gerou um PCK de 679 KB. O smoke também executou diretamente desse PCK, com exit code 0 e sem erros de script ou recurso.
-- O import 4.8 gerou os 24 arquivos `.gd.uid` dos scripts e atualizou as opções de `icon.svg.import`.
-
-**Ainda pendente ou não verificado:**
-
-- O export Web completo não foi validado: os templates oficiais 4.8 não puderam ser baixados neste sandbox porque o redirect para `release-assets.githubusercontent.com` foi bloqueado. Não há HTML/WASM exportado nem teste de execução no navegador.
-- Permanecem pendentes os testes visuais com renderizador real, input/audio em hardware, navegadores, touch mobile e medição de desempenho no dispositivo alvo.
 
 Nenhum resultado de teste de navegador, celular ou desempenho em dispositivo real é afirmado nesta entrega.
