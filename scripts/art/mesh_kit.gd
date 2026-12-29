@@ -72,18 +72,34 @@ static func _add_vertex(st: SurfaceTool, point: Vector3, normal: Vector3) -> voi
 
 
 static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, normal: Vector3) -> void:
-	_add_vertex(st, a, normal)
-	_add_vertex(st, b, normal)
-	_add_vertex(st, c, normal)
-	_add_vertex(st, a, normal)
-	_add_vertex(st, c, normal)
-	_add_vertex(st, d, normal)
+	# Godot front faces are clockwise seen from outside; orient each polygon
+	# against its outward hint so every chamfer strip faces outward.
+	var facing: float = (b - a).cross(c - a).dot(normal)
+	if facing > 0.0:
+		_add_vertex(st, a, normal)
+		_add_vertex(st, c, normal)
+		_add_vertex(st, b, normal)
+		_add_vertex(st, a, normal)
+		_add_vertex(st, d, normal)
+		_add_vertex(st, c, normal)
+	else:
+		_add_vertex(st, a, normal)
+		_add_vertex(st, b, normal)
+		_add_vertex(st, c, normal)
+		_add_vertex(st, a, normal)
+		_add_vertex(st, c, normal)
+		_add_vertex(st, d, normal)
 
 
 static func _triangle(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, normal: Vector3) -> void:
-	_add_vertex(st, a, normal)
-	_add_vertex(st, b, normal)
-	_add_vertex(st, c, normal)
+	if (b - a).cross(c - a).dot(normal) > 0.0:
+		_add_vertex(st, a, normal)
+		_add_vertex(st, c, normal)
+		_add_vertex(st, b, normal)
+	else:
+		_add_vertex(st, a, normal)
+		_add_vertex(st, b, normal)
+		_add_vertex(st, c, normal)
 
 
 static func _face_points(size_value: Vector3, bevel: float, axis: int, sign_value: float) -> Array[Vector3]:
