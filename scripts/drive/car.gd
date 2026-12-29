@@ -38,7 +38,7 @@ const GEAR_SPEEDS: Array[float] = [0.0, 7.0, 13.0, 20.0, 28.0, 37.0, 60.0]
 
 @export_group("Tires and engine")
 @export var tire_grip: float = 1.12
-@export var cornering_stiffness: float = 10.5
+@export var cornering_stiffness: float = 9.0
 @export var handbrake_grip: float = 0.42
 @export var drive_force: float = 5800.0
 @export var reverse_force: float = 2800.0
@@ -56,6 +56,8 @@ var brake_input: float = 0.0
 var steer_input: float = 0.0
 var handbrake: bool = false
 var controls_enabled: bool = true
+## Optional World hook: (world_position, base_surface) -> surface name.
+var surface_provider: Callable = Callable()
 
 var steer_angle: float = 0.0
 var wheel_grounded: Array[bool] = [false, false, false, false]
@@ -182,6 +184,8 @@ func _drive_step(delta: float) -> void:
 		grounded += 1
 
 		var surface: String = _surface_of(hit.collider)
+		if surface_provider.is_valid():
+			surface = str(surface_provider.call(contact, surface))
 		wheel_surface[i] = surface
 		var surface_grip: float = float(SURFACE_GRIP.get(surface, 0.85))
 
@@ -205,7 +209,7 @@ func _drive_step(delta: float) -> void:
 		if handbrake and not _is_front(i):
 			grip *= handbrake_grip
 		var max_tire: float = tire_grip * load * grip
-		var slip: float = atan2(vlat, maxf(absf(vlong), 1.4))
+		var slip: float = atan2(vlat, maxf(absf(vlong), 2.4))
 		var lat_force: float = clampf(-slip * cornering_stiffness * load * grip, -max_tire, max_tire)
 
 		var long_force: float = 0.0
