@@ -24,6 +24,7 @@ respingo.
 | Pausa (voltar à estrada, reiniciar, restaurar cenário, volume) | **Esc** ou **P** |
 | Silenciar | **M** |
 | Telemetria | **F3** |
+| Alternar atmosfera (dev: manhã, dourada, nublado, crepúsculo, noite) | **F4** |
 
 Em telas sensíveis ao toque aparecem botões de direção, acelerador, freio e
 freio de mão. O menu de pausa tem os mesmos comandos e um slider de volume; as
@@ -44,10 +45,12 @@ godot --headless --path . test/world_runner.tscn
 godot --headless --path . test/drive_runner.tscn
 godot --headless --path . test/props_runner.tscn
 godot --headless --path . test/audio_runner.tscn
+godot --headless --path . test/atmosphere_runner.tscn
 
 # Probes que precisam de janela real
 godot --path . --resolution 1280x720 test/perf_runner.tscn
 godot --path . --resolution 1280x720 test/capture_runner.tscn -- --out=C:/tmp/shot_%d.png
+godot --path . --resolution 1280x720 test/atmosphere_capture_runner.tscn -- --out=C:/tmp/atm/ --mode=after
 
 python tools/validate.py
 ```
@@ -80,6 +83,8 @@ scripts/
   drive/car_model.gd        # cupê low-poly procedural com rodas animadas
   camera/chase_camera.gd    # perseguidora com mola, FOV por velocidade e anti-travessia
   world/world.gd            # terreno, lagoa, luz/céu/névoa, reset e superfícies
+  world/atmosphere.gd       # perfis de atmosfera, transições, brilho de janelas noturno
+  world/color_grade.gd      # CanvasLayer de color grading (atrás do HUD) + shader
   world/road_network.gd     # estradas por spline, malhas, faixas e colisão
   world/scenery.gd          # árvores, arbustos, pedras, juncos e nuvens (MultiMesh)
   world/buildings.gd        # vila, celeiro, silo, cercas, placas, praça e moinho
@@ -118,6 +123,19 @@ tools/                      # generate_audio.py, validate.py, serve_web.py
   usam MultiMesh; sombras direcionais de dois splits, céu procedural e névoa
   quente de fim de tarde. O carro usa chanfros gerados por `MeshKit` (cache de
   malhas) e um cupê terracota de teto creme.
+- **Atmosfera e pós-processamento.** `scripts/world/atmosphere.gd` concentra
+  cinco perfis nomeados (`morning`, `golden`, `overcast`, `dusk`, `night`) com
+  transição suave via `apply_profile(nome, instant)`/`cycle_profile()`; o
+  mundo usa `golden` por padrão e a tecla **F4** alterna os perfis para teste.
+  O Compatibility/WebGL2 do 4.8 entrega tonemap ACES, glow, ajustes de
+  cor/saturação, névoa de profundidade e sombras direcionais; cada perfil
+  define sol, céu procedural, névoa, exposição, glow, tonalidade das nuvens e
+  os parâmetros de um color grading leve em CanvasLayer (camada 0, atrás do
+  HUD na camada 1): curva lift/gain, contraste, saturação e vinheta. À noite
+  as janelas da vila ganham painéis emissivos próprios (sem alterar a malha
+  das casas) e a lua fria ilumina o vale. Quatro splits de sombra funcionam,
+  mas custam ~155 draw calls a mais; o padrão mantém dois splits para caber
+  no orçamento de 420 draw calls do `perf_runner`.
 - **Áudio sintetizado offline.** `tools/generate_audio.py` gera os 10 WAVs. Em
   runtime só há `AudioStreamWAV` em loop, com pitch/volume do motor,
   derrapagem e vento atualizados pela telemetria do carro. O áudio só é

@@ -21,6 +21,7 @@ var puddles: Array[Dictionary] = []
 var grass_body: StaticBody3D
 var sun: DirectionalLight3D
 var environment: Environment
+var atmosphere: DriveAtmosphere
 var scenery: DriveScenery
 var buildings: DriveBuildings
 var props: DriveProps
@@ -60,6 +61,7 @@ func build() -> void:
 	props.name = "Props"
 	add_child(props)
 	props.build(self)
+	atmosphere.apply_profile(DriveAtmosphere.DEFAULT_PROFILE, true)
 
 
 ## Analytic terrain before roads and pond are carved in.
@@ -281,47 +283,38 @@ func _build_boundary() -> void:
 
 func _setup_environment() -> void:
 	var sky_material: ProceduralSkyMaterial = ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color("3d6ea6")
-	sky_material.sky_horizon_color = Color("f4cfa4")
-	sky_material.sky_curve = 0.12
-	sky_material.sky_energy_multiplier = 1.0
-	sky_material.ground_bottom_color = Color("4b5a55")
-	sky_material.ground_horizon_color = Color("d9bf9b")
-	sky_material.ground_curve = 0.08
 	sky_material.sun_angle_max = 22.0
 	sky_material.sun_curve = 0.08
 	var sky: Sky = Sky.new()
+	sky.radiance_size = Sky.RADIANCE_SIZE_128
 	sky.sky_material = sky_material
 	environment = Environment.new()
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	environment.ambient_light_energy = 0.46
 	environment.ambient_light_sky_contribution = 1.0
-	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	environment.tonemap_exposure = 0.96
 	environment.fog_enabled = true
-	environment.fog_light_color = Color("e9d3b4")
-	environment.fog_light_energy = 1.0
-	environment.fog_density = 0.0011
-	environment.fog_sky_affect = 0.25
+	environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
 	var world_env: WorldEnvironment = WorldEnvironment.new()
 	world_env.name = "WorldEnvironment"
 	world_env.environment = environment
 	add_child(world_env)
 	sun = DirectionalLight3D.new()
 	sun.name = "Sun"
-	sun.rotation_degrees = Vector3(-38.0, -52.0, 0.0)
-	sun.light_color = Color(1.0, 0.92, 0.78)
-	sun.light_energy = 1.08
 	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = 150.0
-	sun.directional_shadow_split_1 = 0.28
-	sun.directional_shadow_blend_splits = true
-	sun.shadow_bias = 0.06
-	sun.shadow_normal_bias = 1.4
 	add_child(sun)
+	atmosphere = DriveAtmosphere.new()
+	atmosphere.name = "Atmosphere"
+	add_child(atmosphere)
+	atmosphere.setup(self, sun, environment, sky_material)
+
+
+## Applies a named atmosphere profile ("morning", "golden", "overcast", "dusk"
+## or "night") with a smooth transition unless instant is true.
+func set_atmosphere_profile(profile: String, instant: bool = false) -> bool:
+	if atmosphere == null:
+		return false
+	return atmosphere.apply_profile(profile, instant)
 
 
 func spawn_transform() -> Transform3D:

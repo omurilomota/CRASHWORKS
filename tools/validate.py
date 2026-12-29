@@ -28,6 +28,9 @@ REQUIRED = [
     "scripts/drive/car_model.gd",
     "scripts/camera/chase_camera.gd",
     "scripts/world/world.gd",
+    "scripts/world/atmosphere.gd",
+    "scripts/world/color_grade.gd",
+    "scripts/world/color_grade.gdshader",
     "scripts/world/road_network.gd",
     "scripts/world/scenery.gd",
     "scripts/world/buildings.gd",
@@ -42,6 +45,10 @@ REQUIRED = [
     "test/drive_runner.gd",
     "test/props_runner.gd",
     "test/audio_runner.gd",
+    "test/atmosphere_runner.gd",
+    "test/atmosphere_runner.tscn",
+    "test/atmosphere_capture_runner.gd",
+    "test/atmosphere_capture_runner.tscn",
     "test/perf_runner.gd",
     "test/capture_runner.gd",
     "tools/generate_audio.py",
@@ -173,9 +180,16 @@ def main() -> int:
         ok(f"audio_registered:{name}", name in audio_manager)
 
     # Runners print a failures counter and use exit codes.
-    for runner in ["car_runner", "world_runner", "drive_runner", "props_runner", "audio_runner", "perf_runner"]:
+    for runner in ["car_runner", "world_runner", "drive_runner", "props_runner", "audio_runner", "atmosphere_runner", "perf_runner"]:
         text = read(f"test/{runner}.gd")
         ok(f"runner:{runner}", "FAILURES=" in text and "quit(" in text)
+
+    # Atmosphere profiles: named looks and the smooth-apply entry point.
+    atmosphere = read("scripts/world/atmosphere.gd")
+    ok("atmosphere_apply_api", "func apply_profile(" in atmosphere and "func cycle_profile(" in atmosphere)
+    for profile in ["morning", "golden", "overcast", "dusk", "night"]:
+        ok(f"atmosphere_profile:{profile}", f'"{profile}": {{' in atmosphere)
+    ok("atmosphere_default_profile", "DEFAULT_PROFILE" in atmosphere and "TONE_MAPPER_ACES" in atmosphere)
 
     # Sourced from the approved plan: no runtime procedural audio generation.
     ok("no_audio_generator_runtime", "AudioStreamGenerator" not in "".join(read(p) for p in ["autoload/audio_manager.gd"]))
