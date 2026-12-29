@@ -21,6 +21,7 @@ respingo.
 | Freio de mão | **Espaço** |
 | Voltar para a estrada mais próxima | **R** |
 | Alternar câmera (perseguidora, ampla, capô) | **C** |
+| Alternar clima (limpo, chuva, neve) | **F4** |
 | Pausa (voltar à estrada, reiniciar, restaurar cenário, volume) | **Esc** ou **P** |
 | Silenciar | **M** |
 | Telemetria | **F3** |
@@ -44,6 +45,7 @@ godot --headless --path . test/world_runner.tscn
 godot --headless --path . test/drive_runner.tscn
 godot --headless --path . test/props_runner.tscn
 godot --headless --path . test/audio_runner.tscn
+godot --headless --path . test/weather_runner.tscn
 
 # Probes que precisam de janela real
 godot --path . --resolution 1280x720 test/perf_runner.tscn
@@ -51,6 +53,11 @@ godot --path . --resolution 1280x720 test/capture_runner.tscn -- --out=C:/tmp/sh
 
 python tools/validate.py
 ```
+
+O clima pode ser escolhido na linha de comando (argumentos depois de `--`):
+`--weather=clear|rain|snow`, `--weather-strength=0..1` e `--weather-snap` para
+aplicar sem transição. Exemplo: `godot --path . -- --weather=snow --weather-snap`.
+Em jogo, **F4** alterna limpo → chuva → neve com transição de 2,5 s.
 
 Cada runner imprime `*_FAILURES=N` e sai com código diferente de zero quando
 algo falha. Os sons são gerados offline por `python tools/generate_audio.py`.
@@ -85,15 +92,16 @@ scripts/
   world/buildings.gd        # vila, celeiro, silo, cercas, placas, praça e moinho
   world/props.gd            # cones, barris, caixas, feno, barreiras e poças
   fx/drive_fx.gd            # poeira, fumaça, respingo e marcas de derrapagem
+  weather/weather_system.gd # clima: presets clear/rain/snow, partículas CPU, névoa, poças e neve
   ui/hud.gd, ui/pause_menu.gd
   art/mesh_kit.gd           # caixas chanfradas procedurais com cache
   art/mesh_merge.gd         # junta primitivas com cor por vértice
 autoload/
   settings.gd               # preferências persistentes
   l10n.gd                   # PT-BR / EN
-  audio_manager.gd          # loops (motor, vento, derrapagem, cascalho, ambiente) e SFX
+  audio_manager.gd          # loops (motor, vento, derrapagem, cascalho, ambiente, chuva, neve) e SFX
   debug_overlay.gd          # F3
-audio/                      # 10 WAVs sintetizados (16-bit mono, 22.05 kHz)
+audio/                      # 12 WAVs sintetizados (16-bit mono, 22.05 kHz)
 test/                       # runners headless, probe de performance e captura visual
 tools/                      # generate_audio.py, validate.py, serve_web.py
 ```
@@ -118,7 +126,18 @@ tools/                      # generate_audio.py, validate.py, serve_web.py
   usam MultiMesh; sombras direcionais de dois splits, céu procedural e névoa
   quente de fim de tarde. O carro usa chanfros gerados por `MeshKit` (cache de
   malhas) e um cupê terracota de teto creme.
-- **Áudio sintetizado offline.** `tools/generate_audio.py` gera os 10 WAVs. Em
+- **Clima leve para Compatibility/WebGL2.** `DriveWeather` mistura três presets
+  (`clear`, `rain`, `snow`) com fade de 3 s. Chuva e neve são `CPUParticles3D`
+  que seguem o carro (riscos alinhados à velocidade, flocos com deriva,
+  respingos no chão e spray traseiro); o custo visual vem de materiais
+  compartilhados: asfalto escuro e liso quando molhado, poças que crescem na
+  chuva, cobertura branca sobre o terreno (malha única, criada sob demanda) e
+  céu/névoa/sol interpolados. A aderência usa superfícies novas
+  (`asphalt_wet` 0,82; `snow` 0,55) em `DriveCar.SURFACE_GRIP` e
+  `DriveWorld.surface_for`, sem tocar no modelo do carro. A chuva adiciona
+  `rain_loop.wav` e a neve `snow_loop.wav`, com abafamento de −5,5 dB nos
+  loops de direção.
+- **Áudio sintetizado offline.** `tools/generate_audio.py` gera os 12 WAVs. Em
   runtime só há `AudioStreamWAV` em loop, com pitch/volume do motor,
   derrapagem e vento atualizados pela telemetria do carro. O áudio só é
   desbloqueado no primeiro gesto do usuário.

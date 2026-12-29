@@ -13,8 +13,9 @@ templates Web 4.8 instalados, Node 24, Chrome instalado, Python 3.14.
 | Fluxo real do jogo (intro, input, aceleração, freio/ré, reset, câmera, pausa, mudo, áudio) | `godot --headless --path . test/drive_runner.tscn` | `DRIVE_FAILURES=0` |
 | Interações (cones, barreiras, poças, restaurar cenário) | `godot --headless --path . test/props_runner.tscn` | `PROPS_FAILURES=0` |
 | Áudio/telemetria/l10n | `godot --headless --path . test/audio_runner.tscn` | `AUDIO_FAILURES=0` |
+| Clima (presets, transições, superfícies, poças, neve, névoa, partículas CPU, áudio, aderência) | `godot --headless --path . test/weather_runner.tscn` | `WEATHER_FAILURES=0` (35 checagens) |
 | Desempenho em janela real (1280×720) | `godot --path . test/perf_runner.tscn` | `PERF_FAILURES=0` — ~100 FPS, máx. 280 draw calls, 417 objetos, física média 0,72 ms |
-| Checagens estáticas | `python tools/validate.py` | `VALIDATE_FAILURES=0 (checks=82)` |
+| Checagens estáticas | `python tools/validate.py` | `VALIDATE_FAILURES=0 (checks=89)` |
 | Export Web release | `godot --headless --path . --export-release "Web" build/index.html` | `index.html`, `index.js` (~283 KB), `index.pck` (~398 KB), `index.wasm` (~32 MB) |
 | Navegador real | Chrome headless + CDP (`web_check.mjs`) contra `tools/serve_web.py` | WebGL2 Compatibility; 0 exceções; intro, clique, W/D, C, resize 900×600, Esc e M/R exercitados com screenshots |
 
@@ -42,6 +43,30 @@ templates Web 4.8 instalados, Node 24, Chrome instalado, Python 3.14.
 O raycast próprio foi escolhido por permitir curva progressiva, deriva
 controlável e aderência por superfície. A força de tração final foi ajustada
 para 6,6 kN (≈53 km/h em 3 s no teste automatizado).
+
+### Clima (branch `feature/weather`)
+
+Probe de janela real, 1280×720, 6 s dirigindo, mesmo cenário, `--weather=<preset> --weather-snap`:
+
+| Preset | FPS médio | Draw calls máx. | Objetos máx. | Física média | Processo médio | Velocidade final do carro |
+| --- | --- | --- | --- | --- | --- | --- |
+| `clear` | 100,0 | 283 | 422 | 0,55 ms | 11,99 ms | 91,9 km/h |
+| `rain` | 100,2 | 286 | 425 | 0,51 ms | 14,18 ms | 91,5 km/h |
+| `snow` | 100,2 | 346 | 485 | 0,54 ms | 14,01 ms | 69,0 km/h |
+
+- O custo de GPU é de +3 draw calls na chuva e +63 na neve (cobertura branca do
+  terreno, uma malha única criada sob demanda); FPS não caiu em relação ao
+  limpo. O carro chega a ~69 km/h em 6 s na neve contra ~92 km/h no seco,
+  efeito da aderência menor (`snow` 0,55 e `asphalt_wet` 0,82).
+- No runner headless: transição de chuva 0→0,26 em 0,3 s de um fade de 1,2 s e
+  1,00 ao final; neve 1,00 com chuva 0; poças vão de 3,30 m para 4,79 m na
+  chuva e 1,32 m na neve; asfalto molhado com rugosidade 0,28 (seco 0,92) e
+  névoa de 0,0011 para 0,0044 (chuva) e 0,0062 (neve); em bancada, 0–2 s:
+  37,0 km/h no seco, 36,2 km/h no molhado e 25,4 km/h na neve.
+- Capturas em `~/.capy/work/weather/` (`clear_*.png`, `rain_*.png`,
+  `snow_*.png`, 1280×720, câmera perseguidora nos frames 1–3).
+- Não validado: percepção sonora dos novos loops, desempenho em GPU de celular
+  e navegador (o export Web não foi refeito neste branch).
 
 ## Limitações e o que NÃO foi validado
 
