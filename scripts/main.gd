@@ -9,6 +9,7 @@ const PauseScript = preload("res://scripts/ui/pause_menu.gd")
 @onready var car: DriveCar = $Car
 @onready var camera_rig: ChaseCamera = $CameraRig
 @onready var fx: DriveFX = $FX
+@onready var weather: DriveWeather = $Weather
 @onready var hud: HudScript = $UI/HUD
 @onready var pause_menu: PauseScript = $UI/PauseMenu
 
@@ -26,7 +27,10 @@ func _ready() -> void:
 	car.reset_to(world.spawn_transform())
 	camera_rig.setup(car, Settings.camera_index)
 	fx.setup(car, world)
+	weather.setup(world, car)
+	_apply_cli_weather()
 	DebugOverlay.bind(car, world)
+	DebugOverlay.bind_weather(weather)
 	DebugOverlay.set_camera_mode(camera_rig.mode_id())
 	hud.pause_pressed.connect(toggle_pause)
 	hud.camera_pressed.connect(cycle_camera)
@@ -52,6 +56,7 @@ func _setup_input_actions() -> void:
 	_define_action("cycle_camera", [KEY_C])
 	_define_action("toggle_pause", [KEY_ESCAPE, KEY_P])
 	_define_action("toggle_mute", [KEY_M])
+	_define_action("cycle_weather", [KEY_F4])
 
 
 func _define_action(action: StringName, keys: Array) -> void:
@@ -79,12 +84,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("reset_car"):
 		reset_to_road()
 		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("cycle_weather"):
+		cycle_weather()
+		get_viewport().set_input_as_handled()
 
 
 func _process(delta: float) -> void:
 	if paused:
 		return
 	_read_driving_input()
+	AudioManager.update_weather(weather.rain_level, weather.snow_level, delta)
 	AudioManager.update_drive(
 		car.rpm_ratio,
 		car.engine_load,
@@ -180,6 +189,29 @@ func cycle_camera() -> void:
 func toggle_mute() -> void:
 	Settings.set_muted(not Settings.muted)
 	AudioManager.play_ui()
+
+
+func cycle_weather() -> void:
+	var next_preset: String = weather.cycle_preset(2.5)
+	hud.show_toast(L10n.t("toast_weather") % L10n.t("weather_%s" % next_preset))
+	AudioManager.play_ui()
+
+
+## User args: --weather=<clear|rain|snow> [--weather-strength=0..1] [--weather-snap].
+func _apply_cli_weather() -> void:
+	var wanted: String = ""
+	var wanted_strength: float = 1.0
+	var snap: bool = false
+	for arg: String in OS.get_cmdline_user_args():
+		if arg.begins_with("--weather="):
+			wanted = arg.substr(10)
+		elif arg.begins_with("--weather-strength="):
+			wanted_strength = clampf(arg.substr(19).to_float(), 0.0, 1.0)
+		elif arg == "--weather-snap":
+			snap = true
+	if wanted == "":
+		return
+	weather.set_weather(wanted, wanted_strength, 0.0 if snap else DriveWeather.TRANSITION_TIME, snap)
 
 
 func _on_pause_reset_road() -> void:

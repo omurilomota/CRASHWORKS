@@ -7,6 +7,7 @@ const DUST_DIRT: Color = Color(0.78, 0.66, 0.48, 0.42)
 const DUST_GRASS: Color = Color(0.62, 0.69, 0.47, 0.36)
 const SMOKE_ASPHALT: Color = Color(0.74, 0.75, 0.78, 0.38)
 const SPLASH: Color = Color(0.8, 0.92, 0.96, 0.8)
+const SNOW_SPRAY: Color = Color(0.93, 0.96, 1.0, 0.66)
 
 var car: DriveCar
 var world: DriveWorld
@@ -141,7 +142,7 @@ func _update_dust(_delta: float) -> void:
 			emitter.emitting = false
 			continue
 		var wheel_surface: String = car.wheel_surface[wheel_index]
-		if wheel_surface == "puddle":
+		if wheel_surface == "puddle" or wheel_surface == "asphalt_wet":
 			puddle_active = true
 		var offroad: bool = wheel_surface == "dirt" or wheel_surface == "grass" or wheel_surface == "mud"
 		var intensity: float = 0.0
@@ -149,6 +150,9 @@ func _update_dust(_delta: float) -> void:
 		if offroad and speed > 3.5:
 			intensity = clampf(speed / 22.0, 0.2, 1.0)
 			color = DUST_DIRT if wheel_surface != "grass" else DUST_GRASS
+		if wheel_surface == "snow" and speed > 2.5:
+			intensity = maxf(intensity, clampf(speed / 20.0, 0.25, 0.85))
+			color = SNOW_SPRAY
 		if skid > 0.35 and speed > 2.0:
 			intensity = maxf(intensity, skid)
 			color = SMOKE_ASPHALT if wheel_surface == "asphalt" else Color(0.72, 0.64, 0.5, 0.42)

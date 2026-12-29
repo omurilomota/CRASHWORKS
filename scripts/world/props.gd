@@ -7,6 +7,8 @@ var world: DriveWorld
 var material: StandardMaterial3D
 var dynamic_props: Array[Dictionary] = []
 var puddle_material: StandardMaterial3D
+var puddle_nodes: Array[MeshInstance3D] = []
+var puddle_base_radii: Array[Vector2] = []
 
 
 func build(p_world: DriveWorld) -> void:
@@ -72,9 +74,9 @@ func _add_puddle_mesh(center: Vector3, radii: Vector2, angle: float) -> void:
 	for i: int in range(segments):
 		var a0: float = TAU * float(i) / float(segments)
 		var a1: float = TAU * float(i + 1) / float(segments)
-		var p0: Vector3 = center
-		var p1: Vector3 = center + basis * Vector3(cos(a0) * radii.x, 0.0, sin(a0) * radii.y)
-		var p2: Vector3 = center + basis * Vector3(cos(a1) * radii.x, 0.0, sin(a1) * radii.y)
+		var p0: Vector3 = Vector3.ZERO
+		var p1: Vector3 = basis * Vector3(cos(a0) * radii.x, 0.0, sin(a0) * radii.y)
+		var p2: Vector3 = basis * Vector3(cos(a1) * radii.x, 0.0, sin(a1) * radii.y)
 		for point: Vector3 in [p0, p1, p2]:
 			st.set_normal(Vector3.UP)
 			st.add_vertex(point)
@@ -82,9 +84,30 @@ func _add_puddle_mesh(center: Vector3, radii: Vector2, angle: float) -> void:
 	var instance: MeshInstance3D = MeshInstance3D.new()
 	instance.name = "Puddle"
 	instance.mesh = mesh
+	instance.position = center
 	instance.material_override = puddle_material
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(instance)
+	puddle_nodes.append(instance)
+	puddle_base_radii.append(radii)
+
+
+## Rain grows the puddles and snow shrinks and freezes them; the registered
+## radii follow the mesh so grip detection matches what is drawn.
+func set_weather_puddles(wet: float, snow: float) -> void:
+	var grow: float = clampf(1.0 + 0.45 * wet - 0.6 * snow, 0.35, 1.6)
+	for i: int in range(puddle_nodes.size()):
+		var node: MeshInstance3D = puddle_nodes[i]
+		if not is_instance_valid(node):
+			continue
+		node.scale = Vector3(grow, 1.0, grow)
+		if i < world.puddles.size():
+			var puddle: Dictionary = world.puddles[i]
+			puddle["radii"] = puddle_base_radii[i] * grow
+	if puddle_material != null:
+		puddle_material.albedo_color = Color(0.2, 0.36, 0.44).lerp(Color(0.15, 0.28, 0.36), clampf(wet, 0.0, 1.0) * 0.6)
+		puddle_material.albedo_color.a = 0.82 * (1.0 - 0.85 * clampf(snow, 0.0, 1.0))
+		puddle_material.roughness = lerpf(0.05, 0.55, clampf(snow, 0.0, 1.0))
 
 
 func _spawn_prop(mesh: Mesh, shapes: Array, mass_value: float, pos: Vector3, yaw: float, kind: String, node_name: String) -> RigidBody3D:

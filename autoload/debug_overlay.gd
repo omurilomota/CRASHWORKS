@@ -6,6 +6,7 @@ var overlay_visible: bool = false
 var _timer: float = 0.0
 var _car: DriveCar
 var _world: DriveWorld
+var _weather: DriveWeather
 var _camera_mode: String = ""
 
 
@@ -26,6 +27,10 @@ func _ready() -> void:
 func bind(car: DriveCar, world: DriveWorld) -> void:
 	_car = car
 	_world = world
+
+
+func bind_weather(weather: DriveWeather) -> void:
+	_weather = weather
 
 
 func set_camera_mode(mode: String) -> void:
@@ -66,4 +71,7 @@ func _process(delta: float) -> void:
 		lines.append("pos %.1f, %.1f, %.1f   camera %s   grounded %d/4" % [_car.global_position.x, _car.global_position.y, _car.global_position.z, _camera_mode, _car.grounded_count])
 	if _world != null and is_instance_valid(_world):
 		lines.append("puddles %d   props %d" % [_world.puddles.size(), _world.props.dynamic_props.size() if _world.props != null else 0])
+	if _weather != null and is_instance_valid(_weather):
+		var surface: String = _car.wheel_surface[2] if _car != null and is_instance_valid(_car) and _car.grounded_count > 0 else "-"
+		lines.append("weather %s   rain %.2f   snow %.2f   surface %s" % [_weather.preset, _weather.rain_level, _weather.snow_level, surface])
 	label.text = "\n".join(lines)

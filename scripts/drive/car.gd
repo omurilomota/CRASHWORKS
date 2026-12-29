@@ -5,17 +5,21 @@ signal collided(strength: float, world_position: Vector3, kind: String)
 
 const SURFACE_GRIP: Dictionary = {
 	"asphalt": 1.0,
+	"asphalt_wet": 0.82,
 	"dirt": 0.84,
 	"grass": 0.68,
 	"mud": 0.56,
 	"puddle": 0.74,
+	"snow": 0.55,
 }
 const SURFACE_ROLL: Dictionary = {
 	"asphalt": 0.0,
+	"asphalt_wet": 0.15,
 	"dirt": 0.5,
 	"grass": 1.5,
 	"mud": 2.4,
 	"puddle": 0.3,
+	"snow": 1.4,
 }
 const GEAR_SPEEDS: Array[float] = [0.0, 7.0, 13.0, 20.0, 28.0, 37.0, 60.0]
 
@@ -239,6 +243,10 @@ func _drive_step(delta: float) -> void:
 			skid = maxf(skid, clampf((lateral_slip - 1.6) / 4.5, 0.0, 1.0))
 		if surface == "puddle" and absf(vlong) > 3.0:
 			skid = maxf(skid, 0.35)
+		elif surface == "asphalt_wet" and absf(vlong) > 4.0:
+			skid = maxf(skid, 0.3)
+		elif surface == "snow" and absf(vlong) > 3.0:
+			skid = maxf(skid, 0.45)
 		total_slip += slip
 		slip_count += 1
 

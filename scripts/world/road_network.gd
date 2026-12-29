@@ -55,6 +55,10 @@ var sample_road: PackedInt32Array = PackedInt32Array()
 var sample_half: PackedFloat32Array = PackedFloat32Array()
 var _grid: Dictionary = {}
 var _grid_rect: Rect2 = Rect2()
+var asphalt_material: StandardMaterial3D
+var dirt_material: StandardMaterial3D
+var shoulder_material: StandardMaterial3D
+var line_material: StandardMaterial3D
 
 
 func build(base_height: Callable) -> void:
@@ -250,11 +254,15 @@ func sample_at(road_index: int, fraction: float) -> Dictionary:
 
 
 func build_visuals(parent: Node3D) -> void:
-	var asphalt_mat: StandardMaterial3D = _surface_material(Color("454a52"), 0.92)
-	var dirt_mat: StandardMaterial3D = _surface_material(Color("a3855f"), 0.97)
-	var shoulder_mat: StandardMaterial3D = _surface_material(Color("8d8676"), 0.95)
-	var line_mat: StandardMaterial3D = _surface_material(Color("efe6cf"), 0.8)
-	line_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	asphalt_material = _surface_material(Color("454a52"), 0.92)
+	dirt_material = _surface_material(Color("a3855f"), 0.97)
+	shoulder_material = _surface_material(Color("8d8676"), 0.95)
+	line_material = _surface_material(Color("efe6cf"), 0.8)
+	line_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var asphalt_mat: StandardMaterial3D = asphalt_material
+	var dirt_mat: StandardMaterial3D = dirt_material
+	var shoulder_mat: StandardMaterial3D = shoulder_material
+	var line_mat: StandardMaterial3D = line_material
 	for road_index: int in range(roads.size()):
 		var road: Dictionary = roads[road_index]
 		var centers: Array[Vector3] = road["centers"]
@@ -341,6 +349,22 @@ func sample_y_at(point: Vector3) -> float:
 	if _terrain_height_probe.is_valid():
 		return float(_terrain_height_probe.call(point.x, point.z))
 	return point.y - 0.1
+
+
+## Blends road materials between dry, wet and snow-covered looks. Called by
+## DriveWeather with 0..1 levels; both zero restores the original look.
+func set_weather_look(wet: float, snow: float) -> void:
+	if asphalt_material == null:
+		return
+	var wetness: float = clampf(wet, 0.0, 1.0)
+	var cover: float = clampf(snow, 0.0, 1.0)
+	asphalt_material.albedo_color = Color("454a52").lerp(Color("22262c"), wetness * 0.6).lerp(Color("c4cdd8"), cover * 0.6)
+	asphalt_material.roughness = lerpf(lerpf(0.92, 0.28, wetness), 0.78, cover)
+	asphalt_material.metallic = 0.18 * wetness * (1.0 - cover)
+	dirt_material.albedo_color = Color("a3855f").lerp(Color("6b563c"), wetness * 0.55).lerp(Color("ccd5df"), cover * 0.7)
+	dirt_material.roughness = lerpf(lerpf(0.97, 0.6, wetness), 0.88, cover)
+	shoulder_material.albedo_color = Color("8d8676").lerp(Color("5f5d58"), wetness * 0.5).lerp(Color("d0d8e2"), cover * 0.7)
+	shoulder_material.roughness = lerpf(lerpf(0.95, 0.55, wetness), 0.9, cover)
 
 
 func _surface_material(color: Color, roughness: float) -> StandardMaterial3D:

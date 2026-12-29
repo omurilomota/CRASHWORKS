@@ -33,6 +33,7 @@ REQUIRED = [
     "scripts/world/buildings.gd",
     "scripts/world/props.gd",
     "scripts/fx/drive_fx.gd",
+    "scripts/weather/weather_system.gd",
     "scripts/ui/hud.gd",
     "scripts/ui/pause_menu.gd",
     "scripts/art/mesh_kit.gd",
@@ -42,6 +43,7 @@ REQUIRED = [
     "test/drive_runner.gd",
     "test/props_runner.gd",
     "test/audio_runner.gd",
+    "test/weather_runner.gd",
     "test/perf_runner.gd",
     "test/capture_runner.gd",
     "tools/generate_audio.py",
@@ -56,6 +58,8 @@ REQUIRED_AUDIO = [
     "wind_loop.wav",
     "gravel_loop.wav",
     "ambient_loop.wav",
+    "rain_loop.wav",
+    "snow_loop.wav",
     "splash.wav",
     "thud.wav",
     "bump.wav",
@@ -173,7 +177,7 @@ def main() -> int:
         ok(f"audio_registered:{name}", name in audio_manager)
 
     # Runners print a failures counter and use exit codes.
-    for runner in ["car_runner", "world_runner", "drive_runner", "props_runner", "audio_runner", "perf_runner"]:
+    for runner in ["car_runner", "world_runner", "drive_runner", "props_runner", "audio_runner", "weather_runner", "perf_runner"]:
         text = read(f"test/{runner}.gd")
         ok(f"runner:{runner}", "FAILURES=" in text and "quit(" in text)
 
