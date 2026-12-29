@@ -87,3 +87,44 @@ func _run() -> void:
 			var hit: Dictionary = space.intersect_ray(PhysicsRayQueryParameters3D.create(mid + Vector3(0.0, 5.0, 0.0), mid - Vector3(0.0, 3.0, 0.0)))
 			var hit_surface: String = str((hit.get("collider") as Object).get_meta("surface")) if not hit.is_empty() and hit.get("collider") != null and (hit.get("collider") as Object).has_meta("surface") else "none"
 			_check("road_%s_collider_surface" % road["id"], hit_surface == str(road["surface"]), "found=%s expected=%s" % [hit_surface, str(road["surface"])])
+
+	# Level-2 architecture and roads: junction snapping, curbs/lines/bridge,
+	# guardrails, village density and reserved zones.
+	var loop_centers: Array = loop["centers"]
+	var trail_centers: Array = trail["centers"]
+	var trail_start: Vector3 = trail_centers[0] as Vector3
+	var trail_end: Vector3 = trail_centers[trail_centers.size() - 1] as Vector3
+	var spur_start: Vector3 = (world.network.roads[2]["centers"] as Array)[0] as Vector3
+	_check("junction_trail_start_flush", _dist_to_polyline(trail_start, loop_centers, true) < 0.05, "dist=%.3f" % _dist_to_polyline(trail_start, loop_centers, true))
+	_check("junction_trail_end_flush", _dist_to_polyline(trail_end, loop_centers, true) < 0.05, "dist=%.3f" % _dist_to_polyline(trail_end, loop_centers, true))
+	_check("junction_spur_start_flush", _dist_to_polyline(spur_start, loop_centers, true) < 0.05, "dist=%.3f" % _dist_to_polyline(spur_start, loop_centers, true))
+	var roads_node: Node = world.get_node("Roads")
+	var furniture: Node = roads_node.get_node_or_null("RoadFurniture")
+	var furniture_shapes: int = (furniture.get_node("RoadFurnitureBody") as StaticBody3D).get_child_count() if furniture != null else 0
+	_check("road_furniture_colliders", furniture != null and furniture_shapes >= 20, "shapes=%d" % furniture_shapes)
+	var detail_ok: bool = roads_node.get_node_or_null("RoadCurbs") != null and roads_node.get_node_or_null("RoadLines") != null and roads_node.get_node_or_null("RoadBridge") != null and roads_node.get_node_or_null("RoadStream") != null and roads_node.get_node_or_null("RoadGuardrails") != null
+	_check("road_detail_meshes", detail_ok, "curbs+lines+bridge+stream+guardrails")
+	var houses: int = world.buildings._spots.size()
+	_check("village_density", houses >= 9, "houses=%d" % houses)
+	var chapel_origin: Vector3 = world.buildings._chapel["origin"] as Vector3
+	_check("village_reserved_zones", world.buildings.is_reserved(chapel_origin.x, chapel_origin.z) and world.buildings._reserved.size() >= 12, "zones=%d" % world.buildings._reserved.size())
+	_check("proc_textures_cached", ProcTex.texture("roof") != null and ProcTex.texture("asphalt") != null and ProcTex.texture("stone") != null, "roof+asphalt+stone")
+
+
+func _dist_to_polyline(point: Vector3, centers: Array, closed: bool) -> float:
+	var n: int = centers.size()
+	var segments: int = n if closed else n - 1
+	var best: float = INF
+	for i: int in range(segments):
+		var a: Vector3 = centers[i] as Vector3
+		var b: Vector3 = centers[(i + 1) % n] as Vector3
+		var abx: float = b.x - a.x
+		var abz: float = b.z - a.z
+		var apx: float = point.x - a.x
+		var apz: float = point.z - a.z
+		var len2: float = abx * abx + abz * abz
+		var t: float = clampf((apx * abx + apz * abz) / maxf(len2, 0.0001), 0.0, 1.0)
+		var dx: float = a.x + abx * t - point.x
+		var dz: float = a.z + abz * t - point.z
+		best = minf(best, sqrt(dx * dx + dz * dz))
+	return best

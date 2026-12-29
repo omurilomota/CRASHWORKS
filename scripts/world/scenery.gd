@@ -46,6 +46,8 @@ func _can_place(x: float, z: float, clearance: float, avoid_town: bool = true) -
 		return false
 	if avoid_town and Vector2(x, z).distance_to(Vector2(64.0, 130.0)) < 36.0:
 		return false
+	if avoid_town and world.buildings != null and world.buildings.is_reserved(x, z):
+		return false
 	return true
 
 
