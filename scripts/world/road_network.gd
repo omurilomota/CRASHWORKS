@@ -441,8 +441,8 @@ func build_visuals(parent: Node3D) -> void:
 		var surface: String = str(road["surface"])
 		var asphalt: bool = surface == "asphalt"
 		var st_road: SurfaceTool = st_asphalt if asphalt else st_dirt
-		var base_color: Color = Color(0.32, 0.34, 0.38) if asphalt else Color(0.72, 0.59, 0.42)
-		var shoulder_color: Color = Color(0.60, 0.58, 0.52)
+		var base_color: Color = Color(1.0, 0.995, 0.98)
+		var shoulder_color: Color = Color(1.0, 1.0, 1.0)
 		var collision_faces: PackedVector3Array = PackedVector3Array()
 		var n: int = centers.size()
 		var segment_count: int = n if closed else n - 1
@@ -456,7 +456,7 @@ func build_visuals(parent: Node3D) -> void:
 			var rr0: Vector3 = c0 + r0 * half + Vector3.UP * DECK_Y
 			var l1: Vector3 = c1 - r1 * half + Vector3.UP * DECK_Y
 			var rr1: Vector3 = c1 + r1 * half + Vector3.UP * DECK_Y
-			var tint: float = 0.94 + 0.12 * _hash01(float(i) * 0.37 + float(road_index) * 5.1)
+			var tint: float = 0.90 + 0.10 * _hash01(float(i) * 0.37 + float(road_index) * 5.1)
 			var color: Color = Color(base_color.r * tint, base_color.g * tint, base_color.b * tint)
 			_add_up_quad(st_road, l0, rr0, rr1, l1, color, collision_faces)
 			# Shoulders blend the deck down to the terrain.
@@ -511,7 +511,7 @@ func build_visuals(parent: Node3D) -> void:
 						var across: float = 0.32 + 0.55 * hs2
 						var lat: float = (half - across - 0.45) * (_hash01(float(i) * 2.3 + float(p) * 1.9) * 2.0 - 1.0)
 						var pc: Vector3 = c0.lerp(c1, 0.5) + r0 * lat + Vector3.UP * PATCH_Y
-						var patch_col: Color = Color(0.23, 0.25, 0.28) if hs2 > 0.30 else Color(0.31, 0.33, 0.36)
+						var patch_col: Color = Color(0.74, 0.74, 0.74) if hs2 > 0.30 else Color(0.95, 0.95, 0.95)
 						MeshMerge.quad_ground(st_road,
 							pc + tangent * along + r0 * across, pc + tangent * along - r0 * across,
 							pc - tangent * along - r0 * across, pc - tangent * along + r0 * across, Vector3.UP, patch_col)
