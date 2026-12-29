@@ -87,13 +87,13 @@ func _run() -> void:
 	atmosphere.apply_profile("crepúsculo", true)
 	_check("alias_dusk", atmosphere.current_profile == "dusk", "profile=%s" % atmosphere.current_profile)
 
-	# F4 shortcut cycles the profiles through main.gd without breaking its input handling.
+	# F6 shortcut cycles the profiles through main.gd without breaking its input handling.
 	var before_cycle: String = atmosphere.current_profile
 	var event: InputEventKey = InputEventKey.new()
-	event.physical_keycode = KEY_F4
-	event.keycode = KEY_F4
+	event.physical_keycode = KEY_F6
+	event.keycode = KEY_F6
 	event.pressed = true
 	main._unhandled_input(event)
 	var expected_next: String = DriveAtmosphere.PROFILE_ORDER[(DriveAtmosphere.PROFILE_ORDER.find(before_cycle) + 1) % DriveAtmosphere.PROFILE_ORDER.size()]
-	_check("f4_cycles_profile", atmosphere.current_profile == expected_next, "%s -> %s" % [before_cycle, atmosphere.current_profile])
-	_check("f4_keeps_game_running", not main.paused, "paused=%s" % str(main.paused))
+	_check("f6_cycles_profile", atmosphere.current_profile == expected_next, "%s -> %s" % [before_cycle, atmosphere.current_profile])
+	_check("f6_keeps_game_running", not main.paused, "paused=%s" % str(main.paused))

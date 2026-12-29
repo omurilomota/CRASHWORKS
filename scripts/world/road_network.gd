@@ -759,6 +759,18 @@ func set_weather_look(wet: float, snow: float) -> void:
 	shoulder_material.roughness = lerpf(lerpf(0.95, 0.55, wetness), 0.9, cover)
 
 
+func _proc_material(key: String) -> StandardMaterial3D:
+	var mat: StandardMaterial3D = ProcTex.material(key).duplicate() as StandardMaterial3D
+	match key:
+		"asphalt":
+			mat.albedo_color = Color("5a5f68")
+		"dirt":
+			mat.albedo_color = Color("b89a74")
+		"concrete":
+			mat.albedo_color = Color("a29b8b")
+	return mat
+
+
 func _surface_material(color: Color, roughness: float) -> StandardMaterial3D:
 	var mat: StandardMaterial3D = StandardMaterial3D.new()
 	mat.albedo_color = color

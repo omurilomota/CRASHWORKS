@@ -86,6 +86,7 @@ var _has_anchor: bool = false
 var _base_look: Dictionary = {}
 var _applied_rain: float = -1.0
 var _applied_snow: float = -1.0
+var _last_env: Dictionary = {}
 
 
 func _ready() -> void:
@@ -145,6 +146,10 @@ func _process(delta: float) -> void:
 	if snow_level != _target_snow:
 		snow_level = move_toward(snow_level, _target_snow, _rate * delta)
 	_update_emitters(delta)
+	if _env_changed_externally():
+		_capture_base_look()
+		_applied_rain = -1.0
+		_applied_snow = -1.0
 	_apply_if_changed()
 
 
@@ -419,3 +424,45 @@ func _apply_look(rain: float, snow: float) -> void:
 		sky_mat.sky_horizon_color = _mix_color("sky_horizon", rain, snow)
 		sky_mat.ground_bottom_color = _mix_color("ground_bottom", rain, snow)
 		sky_mat.ground_horizon_color = _mix_color("ground_horizon", rain, snow)
+	_last_env = {
+		"fog_density": env.fog_density,
+		"fog_color": env.fog_light_color,
+		"ambient_energy": env.ambient_light_energy,
+		"exposure": env.tonemap_exposure,
+		"sun_color": world.sun.light_color if world.sun != null else Color.WHITE,
+		"sun_energy": world.sun.light_energy if world.sun != null else 1.0,
+		"sky_top": sky_mat.sky_top_color if sky_mat != null else Color.WHITE,
+		"sky_horizon": sky_mat.sky_horizon_color if sky_mat != null else Color.WHITE,
+	}
+
+
+## True when something else (the atmosphere profiles) rewrote the sky, sun or
+## fog since our last blend, so the weather base has to follow the new look.
+func _env_changed_externally() -> bool:
+	if _last_env.is_empty() or world == null or not is_instance_valid(world) or world.environment == null:
+		return false
+	var env: Environment = world.environment
+	if absf(env.fog_density - float(_last_env["fog_density"])) > 0.00002:
+		return true
+	if _color_differs(env.fog_light_color, _last_env["fog_color"] as Color):
+		return true
+	if absf(env.ambient_light_energy - float(_last_env["ambient_energy"])) > 0.002:
+		return true
+	if absf(env.tonemap_exposure - float(_last_env["exposure"])) > 0.002:
+		return true
+	if world.sun != null:
+		if _color_differs(world.sun.light_color, _last_env["sun_color"] as Color):
+			return true
+		if absf(world.sun.light_energy - float(_last_env["sun_energy"])) > 0.002:
+			return true
+	var sky_mat: ProceduralSkyMaterial = _sky_material()
+	if sky_mat != null:
+		if _color_differs(sky_mat.sky_top_color, _last_env["sky_top"] as Color):
+			return true
+		if _color_differs(sky_mat.sky_horizon_color, _last_env["sky_horizon"] as Color):
+			return true
+	return false
+
+
+func _color_differs(a: Color, b: Color) -> bool:
+	return absf(a.r - b.r) > 0.002 or absf(a.g - b.g) > 0.002 or absf(a.b - b.b) > 0.002

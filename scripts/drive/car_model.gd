@@ -726,6 +726,7 @@ class Builder:
 			var idx: int = indices[k] if indices.size() > 0 else k
 			var normal: Vector3 = normals[idx] if idx < normals.size() else Vector3.UP
 			st.set_normal((n_basis * normal).normalized())
+			st.set_uv(Vector2.ZERO)
 			st.set_color(Color.WHITE)
 			st.add_vertex(xform * verts[idx])
 
@@ -817,6 +818,7 @@ class Builder:
 
 	func _vertex(st: SurfaceTool, point: Vector3, normal: Vector3) -> void:
 		st.set_normal(normal)
+		st.set_uv(Vector2.ZERO)
 		st.set_color(Color.WHITE)
 		st.add_vertex(point)
 
