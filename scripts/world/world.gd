@@ -25,8 +25,14 @@ var atmosphere: DriveAtmosphere
 var scenery: DriveScenery
 var buildings: DriveBuildings
 var props: DriveProps
+var terrain_material: StandardMaterial3D
+var terrain_faces: PackedVector3Array = PackedVector3Array()
 var _built: bool = false
 var _stream: Dictionary = {}
+var _weather_wet: float = 0.0
+var _weather_snow: float = 0.0
+var _snow_cover: MeshInstance3D
+var _snow_material: StandardMaterial3D
 
 
 func _ready() -> void:
@@ -258,6 +264,8 @@ func _build_terrain() -> void:
 				faces[cursor + 2] = c
 				cursor += 3
 	var mesh: ArrayMesh = st.commit()
+	terrain_material = material
+	terrain_faces = faces
 	var terrain: MeshInstance3D = MeshInstance3D.new()
 	terrain.name = "Terrain"
 	terrain.mesh = mesh
@@ -380,7 +388,76 @@ func surface_for(world_position: Vector3, base_surface: String) -> String:
 		var radii: Vector2 = puddle["radii"] as Vector2
 		if (local.x * local.x) / (radii.x * radii.x) + (local.y * local.y) / (radii.y * radii.y) < 1.0:
 			return "puddle"
+	if _weather_snow >= 0.3 and (base_surface == "asphalt" or base_surface == "dirt" or base_surface == "grass"):
+		return "snow"
+	if _weather_wet >= 0.3:
+		if base_surface == "asphalt":
+			return "asphalt_wet"
+		if base_surface == "dirt":
+			return "mud"
 	return base_surface
+
+
+## Applies the weather look (0..1 wetness and snow cover) to roads, puddles,
+## terrain cover and surface names. Both zero restores the dry look.
+func set_weather(wet: float, snow: float) -> void:
+	_weather_wet = clampf(wet, 0.0, 1.0)
+	_weather_snow = clampf(snow, 0.0, 1.0)
+	network.set_weather_look(_weather_wet, _weather_snow)
+	if props != null:
+		props.set_weather_puddles(_weather_wet, _weather_snow)
+	if terrain_material != null:
+		terrain_material.roughness = lerpf(0.96, 0.68, _weather_wet)
+	if _weather_snow > 0.002:
+		_ensure_snow_cover()
+		_snow_cover.visible = true
+		_snow_material.albedo_color.a = _weather_snow * 0.92
+	elif _snow_cover != null:
+		_snow_cover.visible = false
+
+
+func weather_levels() -> Vector2:
+	return Vector2(_weather_wet, _weather_snow)
+
+
+func _ensure_snow_cover() -> void:
+	if _snow_cover != null:
+		return
+	_snow_material = StandardMaterial3D.new()
+	_snow_material.albedo_color = Color(0.93, 0.95, 1.0, 0.0)
+	_snow_material.roughness = 0.9
+	_snow_material.metallic = 0.0
+	_snow_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_snow_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_snow_material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var lift: Vector3 = Vector3(0.0, 0.055, 0.0)
+	var index: int = 0
+	while index + 2 < terrain_faces.size():
+		var a: Vector3 = terrain_faces[index] + lift
+		var b: Vector3 = terrain_faces[index + 1] + lift
+		var c: Vector3 = terrain_faces[index + 2] + lift
+		var normal: Vector3 = (b - a).cross(c - a).normalized()
+		if normal.y < 0.0:
+			normal = -normal
+		st.set_normal(normal)
+		st.set_color(Color.WHITE)
+		st.add_vertex(a)
+		st.set_normal(normal)
+		st.set_color(Color.WHITE)
+		st.add_vertex(b)
+		st.set_normal(normal)
+		st.set_color(Color.WHITE)
+		st.add_vertex(c)
+		index += 3
+	_snow_cover = MeshInstance3D.new()
+	_snow_cover.name = "SnowCover"
+	_snow_cover.mesh = st.commit()
+	_snow_cover.material_override = _snow_material
+	_snow_cover.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_snow_cover.visible = false
+	add_child(_snow_cover)
 
 
 func register_puddle(center: Vector3, radii: Vector2, angle: float) -> void:

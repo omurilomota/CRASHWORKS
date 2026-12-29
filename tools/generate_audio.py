@@ -117,6 +117,49 @@ def ambient_loop() -> list[float]:
     return out
 
 
+def rain_loop() -> list[float]:
+    duration = 3.0
+    raw = periodic_noise(duration, 41, None)
+    total = len(raw)
+    out = [0.0] * total
+    hp = 0.0
+    for i in range(total):
+        x = raw[i]
+        hp += 0.35 * (x - hp)
+        hiss = x - hp
+        t = i / RATE
+        swell = 0.72 + 0.28 * math.sin(2.0 * math.pi * (2.0 / duration) * t)
+        out[i] = (raw[i] * 0.45 + hiss * 1.1) * swell
+    rng = random.Random(47)
+    for _ in range(44):
+        center = rng.uniform(0.1, duration - 0.1)
+        length = rng.uniform(0.008, 0.02)
+        amp = rng.uniform(0.07, 0.2)
+        count = max(1, int(length * RATE))
+        start = int(center * RATE)
+        for k in range(count):
+            env = math.sin(math.pi * k / count) ** 2
+            idx = (start + k) % total
+            out[idx] += amp * env * rng.uniform(-1.0, 1.0)
+    return out
+
+
+def snow_loop() -> list[float]:
+    duration = 4.0
+    raw = periodic_noise(duration, 53, None)
+    total = len(raw)
+    out = [0.0] * total
+    low = 0.0
+    low2 = 0.0
+    for i in range(total):
+        low += 0.045 * (raw[i] - low)
+        low2 += 0.01 * (raw[i] - low2)
+        t = i / RATE
+        swell = 0.62 + 0.38 * math.sin(2.0 * math.pi * (1.0 / duration) * t)
+        out[i] = (low * 1.8 + low2 * 3.2) * swell
+    return out
+
+
 def splash() -> list[float]:
     rng = random.Random(9)
     duration = 0.55
@@ -184,12 +227,14 @@ def main() -> None:
     write_wav("wind_loop", wind_loop(), 0.55)
     write_wav("gravel_loop", gravel_loop(), 0.5)
     write_wav("ambient_loop", ambient_loop(), 0.55)
+    write_wav("rain_loop", rain_loop(), 0.5)
+    write_wav("snow_loop", snow_loop(), 0.45)
     write_wav("splash", splash(), 0.8)
     write_wav("thud", thud(), 0.85)
     write_wav("bump", bump(), 0.8)
     write_wav("metal", metal(), 0.8)
     write_wav("click", click(), 0.6)
-    names = ["engine_loop", "skid_loop", "wind_loop", "gravel_loop", "ambient_loop", "splash", "thud", "bump", "metal", "click"]
+    names = ["engine_loop", "skid_loop", "wind_loop", "gravel_loop", "ambient_loop", "rain_loop", "snow_loop", "splash", "thud", "bump", "metal", "click"]
     print(f"open drive audio: wrote {len(names)} wav files to {OUT}")
 
 

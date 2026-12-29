@@ -15,6 +15,8 @@ const LOOP_FILES: Dictionary = {
 	"wind": "res://audio/wind_loop.wav",
 	"gravel": "res://audio/gravel_loop.wav",
 	"ambient": "res://audio/ambient_loop.wav",
+	"rain": "res://audio/rain_loop.wav",
+	"snow": "res://audio/snow_loop.wav",
 }
 const LOOP_BUS: Dictionary = {
 	"engine": "SFX",
@@ -22,6 +24,8 @@ const LOOP_BUS: Dictionary = {
 	"wind": "Ambient",
 	"gravel": "SFX",
 	"ambient": "Ambient",
+	"rain": "Ambient",
+	"snow": "Ambient",
 }
 const DRIVING_LOOPS: Array[String] = ["engine", "skid", "wind", "gravel"]
 
@@ -37,6 +41,9 @@ var _wind_db: float = -60.0
 var _skid_db: float = -60.0
 var _gravel_db: float = -60.0
 var _ambient_db: float = -60.0
+var _rain_db: float = -60.0
+var _snow_db: float = -60.0
+var _weather_muffle_db: float = 0.0
 
 
 func _ready() -> void:
@@ -110,17 +117,32 @@ func set_driving_paused(paused: bool) -> void:
 			player.stream_paused = paused
 
 
+func update_weather(rain: float, snow: float, delta: float) -> void:
+	if not unlocked:
+		return
+	var rain_amount: float = clampf(rain, 0.0, 1.0)
+	var snow_amount: float = clampf(snow, 0.0, 1.0)
+	var rain_target: float = -60.0 if rain_amount < 0.02 else -17.0 + rain_amount * 8.0
+	var snow_target: float = -60.0 if snow_amount < 0.02 else -22.0 + snow_amount * 6.0
+	var k: float = clampf(delta * 3.0, 0.0, 1.0)
+	_rain_db = lerpf(_rain_db, rain_target, k)
+	_snow_db = lerpf(_snow_db, snow_target, k)
+	_weather_muffle_db = lerpf(_weather_muffle_db, -5.5 * snow_amount, k)
+	_apply_loop("rain", _rain_db, 1.0)
+	_apply_loop("snow", _snow_db, 1.0)
+
+
 func update_drive(rpm_ratio: float, load_value: float, speed_kmh: float, skid: float, offroad: bool, grounded: bool, delta: float) -> void:
 	if not unlocked:
 		return
 	var target_pitch: float = lerpf(0.62, 1.98, clampf(rpm_ratio, 0.0, 1.0))
 	_engine_pitch = lerpf(_engine_pitch, target_pitch, clampf(delta * 5.0, 0.0, 1.0))
-	var engine_target: float = -24.0 + clampf(load_value, 0.0, 1.0) * 6.0 + clampf(rpm_ratio, 0.0, 1.0) * 5.0
-	var wind_target: float = -36.0 + clampf(speed_kmh / 140.0, 0.0, 1.0) * 21.0
-	var skid_target: float = -60.0 if skid < 0.05 else -34.0 + clampf(skid, 0.0, 1.0) * 24.0
+	var engine_target: float = -24.0 + clampf(load_value, 0.0, 1.0) * 6.0 + clampf(rpm_ratio, 0.0, 1.0) * 5.0 + _weather_muffle_db
+	var wind_target: float = -36.0 + clampf(speed_kmh / 140.0, 0.0, 1.0) * 21.0 + _weather_muffle_db
+	var skid_target: float = -60.0 if skid < 0.05 else -34.0 + clampf(skid, 0.0, 1.0) * 24.0 + _weather_muffle_db
 	var gravel_target: float = -60.0
 	if offroad and grounded and speed_kmh > 4.0:
-		gravel_target = -27.0 + clampf(speed_kmh / 70.0, 0.0, 1.0) * 13.0
+		gravel_target = -27.0 + clampf(speed_kmh / 70.0, 0.0, 1.0) * 13.0 + _weather_muffle_db
 	var k: float = clampf(delta * 7.0, 0.0, 1.0)
 	_engine_db = lerpf(_engine_db, engine_target, k)
 	_wind_db = lerpf(_wind_db, wind_target, k)

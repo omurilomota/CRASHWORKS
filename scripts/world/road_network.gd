@@ -76,6 +76,10 @@ var sample_half: PackedFloat32Array = PackedFloat32Array()
 var _grid: Dictionary = {}
 var _grid_rect: Rect2 = Rect2()
 var _terrain_height_probe: Callable = Callable()
+var asphalt_material: StandardMaterial3D
+var dirt_material: StandardMaterial3D
+var shoulder_material: StandardMaterial3D
+var line_material: StandardMaterial3D
 
 
 static func stream_water_offset(u: float) -> float:
@@ -376,14 +380,19 @@ func _nearest_sample_index(road_index: int, point: Vector3) -> int:
 
 
 func build_visuals(parent: Node3D) -> void:
-	var asphalt_mat: StandardMaterial3D = ProcTex.material("asphalt")
-	var dirt_mat: StandardMaterial3D = ProcTex.material("dirt")
+	asphalt_material = _proc_material("asphalt")
+	dirt_material = _proc_material("dirt")
+	shoulder_material = _proc_material("concrete")
+	line_material = _surface_material(Color("efe6cf"), 0.8)
+	line_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var asphalt_mat: StandardMaterial3D = asphalt_material
+	var dirt_mat: StandardMaterial3D = dirt_material
+	var shoulder_mat: StandardMaterial3D = shoulder_material
+	var line_mat: StandardMaterial3D = line_material
 	var concrete_mat: StandardMaterial3D = ProcTex.material("concrete")
 	var stone_mat: StandardMaterial3D = ProcTex.material("stone")
 	var wood_mat: StandardMaterial3D = ProcTex.material("wood")
 	var water_mat: StandardMaterial3D = ProcTex.material("water")
-	var line_mat: StandardMaterial3D = _surface_material(Color("efe6cf"), 0.8)
-	line_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var detail_mat: StandardMaterial3D = MeshMerge.vertex_color_material(0.72)
 
 	var tools: Dictionary = {
@@ -398,7 +407,7 @@ func build_visuals(parent: Node3D) -> void:
 	}
 	var st_asphalt: SurfaceTool = tools["asphalt"] as SurfaceTool
 	var st_dirt: SurfaceTool = tools["dirt"] as SurfaceTool
-	var st_shoulder: SurfaceTool = tools["concrete"] as SurfaceTool
+	var st_shoulder: SurfaceTool = _tool(shoulder_mat)
 	var st_curb: SurfaceTool = _tool(concrete_mat)
 	var st_lines: SurfaceTool = tools["lines"] as SurfaceTool
 	var st_detail: SurfaceTool = tools["detail"] as SurfaceTool
@@ -421,7 +430,6 @@ func build_visuals(parent: Node3D) -> void:
 		var open_centers: Array[Vector3] = roads[r_index]["centers"]
 		junction_marks.append(_nearest_sample_index(0, open_centers[0]))
 		junction_marks.append(_nearest_sample_index(0, open_centers[open_centers.size() - 1]))
-
 	for road_index: int in range(roads.size()):
 		var road: Dictionary = roads[road_index]
 		var centers: Array[Vector3] = road["centers"]
@@ -577,7 +585,7 @@ func build_visuals(parent: Node3D) -> void:
 
 	_add_mesh(parent, "RoadAsphalt", st_asphalt, asphalt_mat, true)
 	_add_mesh(parent, "RoadDirt", st_dirt, dirt_mat, true)
-	_add_mesh(parent, "RoadShoulders", st_shoulder, concrete_mat, true)
+	_add_mesh(parent, "RoadShoulders", st_shoulder, shoulder_mat, true)
 	_add_mesh(parent, "RoadCurbs", st_curb, concrete_mat, true)
 	_add_mesh(parent, "RoadLines", st_lines, line_mat, false)
 	_add_mesh(parent, "RoadDetails", st_detail, detail_mat, false)
@@ -733,6 +741,22 @@ func sample_y_at(point: Vector3) -> float:
 	if _terrain_height_probe.is_valid():
 		return float(_terrain_height_probe.call(point.x, point.z))
 	return point.y - 0.1
+
+
+## Blends road materials between dry, wet and snow-covered looks. Called by
+## DriveWeather with 0..1 levels; both zero restores the original look.
+func set_weather_look(wet: float, snow: float) -> void:
+	if asphalt_material == null:
+		return
+	var wetness: float = clampf(wet, 0.0, 1.0)
+	var cover: float = clampf(snow, 0.0, 1.0)
+	asphalt_material.albedo_color = Color("454a52").lerp(Color("22262c"), wetness * 0.6).lerp(Color("c4cdd8"), cover * 0.6)
+	asphalt_material.roughness = lerpf(lerpf(0.92, 0.28, wetness), 0.78, cover)
+	asphalt_material.metallic = 0.18 * wetness * (1.0 - cover)
+	dirt_material.albedo_color = Color("a3855f").lerp(Color("6b563c"), wetness * 0.55).lerp(Color("ccd5df"), cover * 0.7)
+	dirt_material.roughness = lerpf(lerpf(0.97, 0.6, wetness), 0.88, cover)
+	shoulder_material.albedo_color = Color("8d8676").lerp(Color("5f5d58"), wetness * 0.5).lerp(Color("d0d8e2"), cover * 0.7)
+	shoulder_material.roughness = lerpf(lerpf(0.95, 0.55, wetness), 0.9, cover)
 
 
 func _surface_material(color: Color, roughness: float) -> StandardMaterial3D:
