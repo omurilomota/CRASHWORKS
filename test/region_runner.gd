@@ -101,11 +101,18 @@ func _run_menu_checks() -> void:
 
 
 func _camera_change_preserves_world() -> bool:
-	var before: String = str(Settings.region_id)
+	# Simulates a fresh headless session: the world section on disk must survive a
+	# camera change that saves without touching the world fields.
+	var seed: ConfigFile = ConfigFile.new()
+	seed.load(Settings.PATH)
+	seed.set_value("world", "region_id", "costa_dourada")
+	seed.save(Settings.PATH)
+	Settings.region_id = "vale_sereno"
+	Settings._world_dirty = false
 	Settings.set_camera_index((Settings.camera_index + 1) % 3)
 	var saved: ConfigFile = ConfigFile.new()
 	saved.load(Settings.PATH)
-	var ok_flag: bool = str(saved.get_value("world", "region_id", "")) == before
+	var ok_flag: bool = str(saved.get_value("world", "region_id", "")) == "costa_dourada"
 	Settings.set_camera_index((Settings.camera_index + 2) % 3)
 	return ok_flag
 

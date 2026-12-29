@@ -19,6 +19,10 @@ func _ready() -> void:
 	load_settings()
 
 
+func _is_headless() -> bool:
+	return DisplayServer.get_name() == "headless"
+
+
 func load_settings() -> void:
 	var config: ConfigFile = ConfigFile.new()
 	if config.load(PATH) != OK:
@@ -26,7 +30,7 @@ func load_settings() -> void:
 	muted = bool(config.get_value("audio", "muted", muted))
 	volume = clampf(float(config.get_value("audio", "volume", volume)), 0.0, 1.0)
 	camera_index = int(config.get_value("game", "camera_index", camera_index))
-	if not OS.has_feature("headless"):
+	if not _is_headless():
 		region_id = str(config.get_value("world", "region_id", region_id))
 		weather_preset = str(config.get_value("world", "weather_preset", weather_preset))
 		atmosphere_profile = str(config.get_value("world", "atmosphere_profile", atmosphere_profile))
@@ -35,10 +39,11 @@ func load_settings() -> void:
 
 func save_settings() -> void:
 	var config: ConfigFile = ConfigFile.new()
+	config.load(PATH)
 	config.set_value("audio", "muted", muted)
 	config.set_value("audio", "volume", volume)
 	config.set_value("game", "camera_index", camera_index)
-	if _world_dirty or not OS.has_feature("headless"):
+	if _world_dirty or not _is_headless():
 		config.set_value("world", "region_id", region_id)
 		config.set_value("world", "weather_preset", weather_preset)
 		config.set_value("world", "atmosphere_profile", atmosphere_profile)
