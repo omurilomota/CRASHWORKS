@@ -1,6 +1,7 @@
 extends Node3D
-## Headless checks for the procedural car bodies (coupe + pickup): named parts,
-## mesh sanity, footprint, paint/body switching, wheels and lamp toggles.
+## Headless checks for the procedural car bodies (coupe, pickup, hatch and van):
+## named parts, mesh sanity, footprint, paint/body switching, interior volume,
+## surface counts, wheels and lamp toggles.
 ## Prints CAR_MODEL_FAILURES=N and exits non-zero when any assertion fails.
 
 const CarScene: PackedScene = preload("res://scenes/car.tscn")
@@ -54,7 +55,12 @@ func _check(label: String, condition: bool, detail: String) -> void:
 
 
 func _run() -> void:
+	_check("styles_list", CarModel.STYLES == ["coupe", "pickup", "hatch", "van"] and CarModel.STYLES.size() == CarModel.BodyStyle.size(), "styles=%s" % str(CarModel.STYLES))
+	_check("style_id_lookup", CarModel.style_from_id("hatch") == CarModel.BodyStyle.HATCH and CarModel.style_from_id("van") == CarModel.BodyStyle.VAN and CarModel.style_from_id("bogus") == CarModel.BodyStyle.COUPE, "lookup=%d,%d" % [CarModel.style_from_id("hatch"), CarModel.style_from_id("van")])
+	_check("style_labels", CarModel.style_label(CarModel.BodyStyle.HATCH) == "Hatch" and CarModel.style_label(CarModel.BodyStyle.VAN) == "Van", "labels=%s/%s" % [CarModel.style_label(CarModel.BodyStyle.HATCH), CarModel.style_label(CarModel.BodyStyle.VAN)])
 	await _check_body("coupe", 0)
+	_interior_volume("coupe")
+	_check_draw_surfaces("coupe", 36)
 	# Lights: independent headlight / tail / brake toggles on the shared lenses.
 	var head: MeshInstance3D = model.get_node("HeadlightL") as MeshInstance3D
 	var tail: MeshInstance3D = model.get_node("TailLightR") as MeshInstance3D
@@ -91,9 +97,38 @@ func _run() -> void:
 	_check("pickup_style_set", model.body_style == CarModel.BodyStyle.PICKUP, "style=%d" % model.body_style)
 	_check("pickup_spare", model.get_node_or_null("SpareTire") != null, "spare=%s" % str(model.get_node_or_null("SpareTire") != null))
 	await _check_body("pickup", 1)
+	_interior_volume("pickup")
+	_check_draw_surfaces("pickup", 44)
 	_check("pickup_grounded", car.grounded_count == 4, "grounded=%d" % car.grounded_count)
 
-	model.set_body_style(CarModel.BodyStyle.COUPE)
+	# Hatch: shorter tail than the coupe, no spare, steep tailgate keeps the lamps by the glass.
+	var coupe_bounds: AABB = _body_bounds()
+	model.set_body_style(CarModel.BodyStyle.HATCH)
+	await _wait(0.4)
+	_check("hatch_style_set", model.body_style == CarModel.BodyStyle.HATCH, "style=%d" % model.body_style)
+	_check("hatch_no_spare", model.get_node_or_null("SpareTire") == null, "spare=%s" % str(model.get_node_or_null("SpareTire") != null))
+	await _check_body("hatch", 2)
+	_interior_volume("hatch")
+	_check_draw_surfaces("hatch", 36)
+	var hatch_bounds: AABB = _body_bounds()
+	_check("hatch_short_tail", hatch_bounds.end.z < coupe_bounds.end.z - 0.05 and hatch_bounds.size.z < coupe_bounds.size.z, "hatch_tail=%.2f coupe_tail=%.2f len=%.2f" % [hatch_bounds.end.z, coupe_bounds.end.z, hatch_bounds.size.z])
+	_check_paint_swap("hatch", Color("d8a03a"))
+	_check("hatch_grounded", car.grounded_count == 4, "grounded=%d" % car.grounded_count)
+
+	# Van: taller boxy body, roof rack, no spare; switch by string id.
+	model.set_body_style_id("van")
+	await _wait(0.4)
+	_check("van_style_set", model.body_style == CarModel.BodyStyle.VAN, "style=%d" % model.body_style)
+	_check("van_no_spare", model.get_node_or_null("SpareTire") == null, "spare=%s" % str(model.get_node_or_null("SpareTire") != null))
+	await _check_body("van", 3)
+	_interior_volume("van")
+	_check_draw_surfaces("van", 36)
+	var van_bounds: AABB = _body_bounds()
+	_check("van_taller_body", van_bounds.end.y > coupe_bounds.end.y + 0.1, "van_top=%.2f coupe_top=%.2f" % [van_bounds.end.y, coupe_bounds.end.y])
+	_check_paint_swap("van", Color("3f5f86"))
+	_check("van_grounded", car.grounded_count == 4, "grounded=%d" % car.grounded_count)
+
+	model.set_body_style_id("coupe")
 	model.set_paint_color(Color("3f7f86"))
 	await _wait(0.2)
 	var body: MeshInstance3D = model.get_node("Body") as MeshInstance3D
@@ -153,3 +188,45 @@ func _check_body(label: String, style: int) -> void:
 	_check("%s_headlight_left_side" % label, head_noded.x < -0.3 and head_noded.z < -1.5, "pos=%s" % str(head_noded))
 	var tail: MeshInstance3D = model.get_node("TailLightR") as MeshInstance3D
 	_check("%s_taillight_right_side" % label, tail.position.x > 0.3 and tail.position.z > 1.5, "pos=%s" % str(tail.position))
+
+
+func _body_bounds() -> AABB:
+	var total: AABB = AABB()
+	var first: bool = true
+	for child: Node in model.get_children():
+		if not (child is MeshInstance3D):
+			continue
+		var instance: MeshInstance3D = child as MeshInstance3D
+		if instance.mesh == null:
+			continue
+		var box: AABB = instance.transform * instance.mesh.get_aabb()
+		if first:
+			total = box
+			first = false
+		else:
+			total = total.merge(box)
+	return total
+
+
+func _interior_volume(label: String) -> void:
+	var interior: MeshInstance3D = model.get_node_or_null("Interior") as MeshInstance3D
+	var found: bool = interior != null and interior.mesh != null
+	var size: Vector3 = interior.mesh.get_aabb().size if found else Vector3.ZERO
+	var inside: bool = found and _body_bounds().grow(0.02).encloses(interior.mesh.get_aabb())
+	_check("%s_interior_volume" % label, found and size.x > 1.0 and size.x < 1.6 and size.y > 0.35 and size.y < 0.85 and size.z > 1.0 and size.z < 2.6 and inside, "size=%s inside=%s" % [str(size), str(inside)])
+
+
+func _check_draw_surfaces(label: String, budget: int) -> void:
+	var surfaces: int = 0
+	for node: Node in model.find_children("*", "MeshInstance3D", true, false):
+		var instance: MeshInstance3D = node as MeshInstance3D
+		if instance.mesh != null:
+			surfaces += instance.mesh.get_surface_count()
+	_check("%s_draw_surfaces" % label, surfaces > 12 and surfaces <= budget, "surfaces=%d budget=%d" % [surfaces, budget])
+
+
+func _check_paint_swap(label: String, color: Color) -> void:
+	model.set_paint_color(color)
+	var body: MeshInstance3D = model.get_node("Body") as MeshInstance3D
+	var paint_mat: StandardMaterial3D = body.mesh.surface_get_material(0) as StandardMaterial3D
+	_check("%s_paint_swap" % label, paint_mat != null and paint_mat.albedo_color.is_equal_approx(color), "albedo=%s" % paint_mat.albedo_color.to_html(false))
