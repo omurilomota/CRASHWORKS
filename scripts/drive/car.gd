@@ -5,21 +5,21 @@ signal collided(strength: float, world_position: Vector3, kind: String)
 
 const SURFACE_GRIP: Dictionary = {
 	"asphalt": 1.0,
-	"asphalt_wet": 0.82,
+	"asphalt_wet": 0.78,
 	"dirt": 0.84,
 	"grass": 0.68,
 	"mud": 0.56,
 	"puddle": 0.74,
-	"snow": 0.55,
+	"snow": 0.46,
 }
 const SURFACE_ROLL: Dictionary = {
 	"asphalt": 0.0,
-	"asphalt_wet": 0.15,
+	"asphalt_wet": 0.25,
 	"dirt": 0.5,
 	"grass": 1.5,
 	"mud": 2.4,
 	"puddle": 0.3,
-	"snow": 1.4,
+	"snow": 2.2,
 }
 const GEAR_SPEEDS: Array[float] = [0.0, 7.0, 13.0, 20.0, 28.0, 37.0, 60.0]
 

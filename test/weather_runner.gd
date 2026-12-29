@@ -78,6 +78,19 @@ func _drive_on_slab(seconds: float) -> float:
 	return speed
 
 
+func _steer_on_slab(seconds: float) -> float:
+	car.reset_to(Transform3D(Basis.IDENTITY, Vector3(1400.0, 200.9, 1500.0)))
+	await _wait_physics(0.3)
+	car.drive_input = 1.0
+	await _wait_physics(1.4)
+	var before_yaw: float = car.global_rotation.y
+	car.steer_input = 1.0
+	await _wait_physics(seconds)
+	car.steer_input = 0.0
+	car.drive_input = 0.0
+	return absf(wrapf(car.global_rotation.y - before_yaw, -PI, PI))
+
+
 func _run() -> void:
 	base_radii = world.puddles[0]["radii"] as Vector2
 	dry_roughness = world.network.asphalt_material.roughness
@@ -163,5 +176,7 @@ func _run() -> void:
 	_check("wet_grip_lower", wet_speed < dry_speed - 0.5, "dry=%.1f wet=%.1f km/h" % [dry_speed, wet_speed])
 	_check("snow_grip_lower", snow_speed < wet_speed - 0.5, "wet=%.1f snow=%.1f km/h" % [wet_speed, snow_speed])
 	_check("surfaces_mapped", car.wheel_surface[2] == "snow" or car.wheel_surface[0] == "snow", "surfaces=%s" % str(car.wheel_surface))
+	var snow_turn: float = await _steer_on_slab(1.0)
+	_check("snow_still_steers", snow_turn > 0.25 and car.speed_kmh() > 5.0, "yaw=%.2f rad speed=%.1f" % [snow_turn, car.speed_kmh()])
 	car.reset_to(world.spawn_transform())
 	weather.set_weather("clear", 1.0, 0.0, true)

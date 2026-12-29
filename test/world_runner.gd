@@ -109,6 +109,26 @@ func _run() -> void:
 	var chapel_origin: Vector3 = world.buildings._chapel["origin"] as Vector3
 	_check("village_reserved_zones", world.buildings.is_reserved(chapel_origin.x, chapel_origin.z) and world.buildings._reserved.size() >= 12, "zones=%d" % world.buildings._reserved.size())
 	_check("proc_textures_cached", ProcTex.texture("roof") != null and ProcTex.texture("asphalt") != null and ProcTex.texture("stone") != null, "roof+asphalt+stone")
+	# Ground queries follow the rendered triangles exactly so props and trees sit on the mesh.
+	var mismatch: float = 0.0
+	var face_count: int = world.terrain_faces.size() / 3
+	var stride: int = maxi(1, face_count / 150)
+	for k: int in range(0, face_count, stride):
+		var a: Vector3 = world.terrain_faces[k * 3]
+		var b: Vector3 = world.terrain_faces[k * 3 + 1]
+		var c: Vector3 = world.terrain_faces[k * 3 + 2]
+		var centroid: Vector3 = (a + b + c) / 3.0
+		mismatch = maxf(mismatch, absf(world.terrain_height(centroid.x, centroid.z) - centroid.y))
+	_check("terrain_height_matches_mesh", mismatch < 0.02, "max=%.4f m" % mismatch)
+	var floating: int = 0
+	for entry: Dictionary in world.props.dynamic_props:
+		var node: RigidBody3D = entry.get("body") as RigidBody3D
+		if node == null:
+			continue
+		var ground: float = world.terrain_height(node.global_position.x, node.global_position.z)
+		if node.global_position.y - ground > 3.0:
+			floating += 1
+	_check("props_not_floating", floating == 0, "floating=%d of %d" % [floating, world.props.dynamic_props.size()])
 
 
 func _dist_to_polyline(point: Vector3, centers: Array, closed: bool) -> float:

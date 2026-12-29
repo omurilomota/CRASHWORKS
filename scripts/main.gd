@@ -16,6 +16,7 @@ const StartScript = preload("res://scripts/ui/start_menu.gd")
 @onready var start_menu: StartScript = $UI/StartMenu
 
 static var _skip_menu: bool = false
+static var _keys_hint_shown: bool = false
 static var _resume_weather: String = ""
 static var _resume_atmosphere: String = ""
 
@@ -248,6 +249,9 @@ func _on_start_requested(region: String, weather_preset: String, atmosphere_prof
 			get_tree().reload_current_scene()
 		return
 	_apply_choice(weather_preset, atmosphere_profile)
+	if not _keys_hint_shown:
+		_keys_hint_shown = true
+		hud.show_toast(L10n.t("toast_keys_hint"))
 
 
 func _apply_choice(weather_preset: String, atmosphere_profile: String) -> void:

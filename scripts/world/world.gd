@@ -179,11 +179,12 @@ func _fill_heights() -> void:
 		heights.append(row)
 
 
+## Height of the rendered (and colliding) terrain triangle under the point.
 func terrain_height(x: float, z: float) -> float:
 	var half: float = SIZE * 0.5
 	var step: float = SIZE / float(GRID - 1)
-	var fx: float = clampf((x + half) / step, 0.0, float(GRID - 1.001))
-	var fz: float = clampf((z + half) / step, 0.0, float(GRID - 1.001))
+	var fx: float = clampf((x + half) / step, 0.0, float(GRID - 1.0001))
+	var fz: float = clampf((z + half) / step, 0.0, float(GRID - 1.0001))
 	var ix: int = int(floorf(fx))
 	var iz: int = int(floorf(fz))
 	var tx: float = fx - float(ix)
@@ -192,7 +193,13 @@ func terrain_height(x: float, z: float) -> float:
 	var h10: float = heights[iz][ix + 1]
 	var h01: float = heights[iz + 1][ix]
 	var h11: float = heights[iz + 1][ix + 1]
-	return lerpf(lerpf(h00, h10, tx), lerpf(h01, h11, tx), tz)
+	if absf(h00 - h11) <= absf(h10 - h01):
+		if tx >= tz:
+			return h00 + (h10 - h00) * tx + (h11 - h10) * tz
+		return h00 + (h11 - h01) * tx + (h01 - h00) * tz
+	if tx + tz <= 1.0:
+		return h00 + (h10 - h00) * tx + (h01 - h00) * tz
+	return h11 + (h01 - h11) * (1.0 - tx) + (h10 - h11) * (1.0 - tz)
 
 
 func _terrain_color(x: float, z: float, h: float, ny: float) -> Color:
