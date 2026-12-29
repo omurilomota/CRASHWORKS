@@ -5,11 +5,11 @@ signal collided(strength: float, world_position: Vector3, kind: String)
 
 const SURFACE_GRIP: Dictionary = {
 	"asphalt": 1.0,
-	"asphalt_wet": 0.78,
+	"asphalt_wet": 0.72,
 	"dirt": 0.84,
 	"grass": 0.68,
 	"mud": 0.56,
-	"puddle": 0.74,
+	"puddle": 0.70,
 	"snow": 0.46,
 }
 const SURFACE_ROLL: Dictionary = {
@@ -22,6 +22,18 @@ const SURFACE_ROLL: Dictionary = {
 	"snow": 2.2,
 }
 const GEAR_SPEEDS: Array[float] = [0.0, 7.0, 13.0, 20.0, 28.0, 37.0, 60.0]
+## Lateral force peaks at the slip angle where the linear cornering response
+## meets the friction limit, then fades gently so slides stay catchable.
+const PEAK_SLIP_MIN: float = 0.08
+const PEAK_SLIP_MAX: float = 0.22
+const SLIDE_GRIP_FALLOFF: float = 0.28
+const SLIDE_GRIP_SPAN: float = 0.55
+const SLIP_SPEED_FLOOR: float = 2.4
+const LOAD_SENSITIVITY: float = 0.06
+const CONTACT_NORMAL_RATE: float = 24.0
+const BRAKE_HOLD_RATE: float = 9000.0
+const HANDBRAKE_BRAKE: float = 0.10
+const PARK_HOLD_RATE: float = 3800.0
 
 @export var body_mass: float = 1150.0
 @export var wheel_radius: float = 0.34
@@ -39,11 +51,12 @@ const GEAR_SPEEDS: Array[float] = [0.0, 7.0, 13.0, 20.0, 28.0, 37.0, 60.0]
 @export var spring_stiffness: float = 36000.0
 @export var suspension_damping: float = 3400.0
 @export var max_suspension_force: float = 16000.0
+@export var anti_roll_stiffness: float = 12000.0
 
 @export_group("Tires and engine")
-@export var tire_grip: float = 1.12
-@export var cornering_stiffness: float = 9.0
-@export var handbrake_grip: float = 0.42
+@export var tire_grip: float = 1.26
+@export var cornering_stiffness: float = 10.0
+@export var handbrake_grip: float = 0.84
 @export var drive_force: float = 6600.0
 @export var reverse_force: float = 2800.0
 @export var brake_force: float = 11000.0
@@ -78,6 +91,7 @@ var body_roll: float = 0.0
 var body_pitch: float = 0.0
 
 var _model: Node = null
+var _wheel_normal: PackedVector3Array = PackedVector3Array([Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP])
 var _last_contact_ms: int = -1000
 var _was_airborne: bool = false
 var _air_impact_speed: float = 0.0
@@ -117,6 +131,10 @@ func reset_to(target: Transform3D) -> void:
 	engine_load = 0.0
 	skid_level = 0.0
 	airborne_time = 0.0
+	for i: int in range(wheel_grounded.size()):
+		wheel_grounded[i] = false
+		wheel_compression[i] = 0.0
+		_wheel_normal[i] = Vector3.UP
 	sleeping = false
 	reset_physics_interpolation()
 
@@ -152,10 +170,14 @@ func _drive_step(delta: float) -> void:
 	var v_full: Vector3 = linear_velocity
 	var v_fwd: float = fwd_car.dot(v_full)
 	var speed: float = v_full.length()
+	var wheel_count: int = wheel_mounts.size()
 
-	var steer_limit: float = lerpf(steer_low_speed, steer_high_speed, clampf(absf(v_fwd) / 38.0, 0.0, 1.0))
+	var speed_scale: float = clampf(absf(v_fwd) / 38.0, 0.0, 1.0)
+	var steer_limit: float = lerpf(steer_low_speed, steer_high_speed, smoothstep(0.0, 1.0, speed_scale))
 	var steer_target: float = -clampf(steer_input, -1.0, 1.0) * steer_limit
-	var rate: float = steer_rate if absf(steer_input) > 0.01 or absf(steer_target) < absf(steer_angle) else steer_rate * 1.7
+	var rate: float = steer_rate * lerpf(1.0, 0.62, speed_scale)
+	if absf(steer_input) <= 0.01 and absf(steer_target) < absf(steer_angle):
+		rate *= 1.7
 	steer_angle = move_toward(steer_angle, steer_target, rate * delta)
 
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
@@ -163,8 +185,13 @@ func _drive_step(delta: float) -> void:
 	var skid: float = 0.0
 	var total_slip: float = 0.0
 	var slip_count: int = 0
+	var normal_blend: float = clampf(delta * CONTACT_NORMAL_RATE, 0.0, 1.0)
+	var contact_normals: Array[Vector3] = [Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP]
+	var contact_arms: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
+	var spring_loads: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+	var raw_compression: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 
-	for i: int in range(wheel_mounts.size()):
+	for i: int in range(wheel_count):
 		var mount: Vector3 = global_transform * wheel_mounts[i]
 		var ray_len: float = rest_length + wheel_radius
 		var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(mount, mount - up_car * ray_len, collision_mask)
@@ -174,7 +201,7 @@ func _drive_step(delta: float) -> void:
 			wheel_grounded[i] = false
 			wheel_compression[i] = 0.0
 			continue
-		var normal: Vector3 = hit.normal
+		var hit_normal: Vector3 = hit.normal
 		var contact: Vector3 = hit.position
 		var dist: float = mount.distance_to(contact)
 		var compression: float = rest_length - (dist - wheel_radius)
@@ -183,23 +210,58 @@ func _drive_step(delta: float) -> void:
 			wheel_compression[i] = 0.0
 			continue
 		compression = minf(compression, rest_length)
+		var normal: Vector3 = hit_normal
+		if wheel_grounded[i]:
+			# Faceted terrain flips hit normals from one triangle to the next;
+			# blending them keeps suspension loads from chattering.
+			normal = _wheel_normal[i].lerp(hit_normal, normal_blend).normalized()
+		_wheel_normal[i] = normal
 		wheel_grounded[i] = true
 		wheel_compression[i] = compression / rest_length
+		raw_compression[i] = compression
 		grounded += 1
 
 		var surface: String = _surface_of(hit.collider)
 		if surface_provider.is_valid():
 			surface = str(surface_provider.call(contact, surface))
 		wheel_surface[i] = surface
-		var surface_grip: float = float(SURFACE_GRIP.get(surface, 0.85))
 
 		var arm: Vector3 = contact - global_position
 		var point_vel: Vector3 = v_full + angular_velocity.cross(arm)
 		var vn: float = point_vel.dot(normal)
 		var load: float = clampf(compression * spring_stiffness - vn * suspension_damping, 0.0, max_suspension_force)
+		contact_normals[i] = normal
+		contact_arms[i] = arm
+		spring_loads[i] = load
+
+	var arb_loads: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+	for axle: int in range(0, wheel_count - 1, 2):
+		if wheel_grounded[axle] and wheel_grounded[axle + 1]:
+			var twist: float = raw_compression[axle] - raw_compression[axle + 1]
+			var transfer: float = clampf(anti_roll_stiffness * twist, -max_suspension_force, max_suspension_force)
+			arb_loads[axle] = transfer
+			arb_loads[axle + 1] = -transfer
+
+	var peak_slip: float = clampf(tire_grip * PI * 0.5 / maxf(cornering_stiffness, 1.0), PEAK_SLIP_MIN, PEAK_SLIP_MAX)
+	var static_load: float = maxf(body_mass * 9.81 * 0.25, 1.0)
+
+	for i: int in range(wheel_count):
+		if not wheel_grounded[i]:
+			continue
+		var normal: Vector3 = contact_normals[i]
+		var arm: Vector3 = contact_arms[i]
+		var spring_load: float = spring_loads[i]
+		if spring_load > 0.0:
+			apply_force(normal * spring_load, arm)
+		if arb_loads[i] != 0.0:
+			apply_force(normal * arb_loads[i], arm)
+		var load: float = clampf(spring_load + arb_loads[i], 0.0, max_suspension_force)
 		if load <= 0.0:
 			continue
-		apply_force(normal * load, arm)
+
+		var surface: String = wheel_surface[i]
+		var surface_grip: float = float(SURFACE_GRIP.get(surface, 0.85))
+		var point_vel: Vector3 = v_full + angular_velocity.cross(arm)
 
 		var fwd: Vector3 = fwd_car
 		if _is_front(i):
@@ -212,30 +274,40 @@ func _drive_step(delta: float) -> void:
 		var grip: float = surface_grip
 		if handbrake and not _is_front(i):
 			grip *= handbrake_grip
-		var max_tire: float = tire_grip * load * grip
-		var slip: float = atan2(vlat, maxf(absf(vlong), 2.4))
-		var lat_force: float = clampf(-slip * cornering_stiffness * load * grip, -max_tire, max_tire)
+		var load_factor: float = clampf(1.0 - LOAD_SENSITIVITY * (load / static_load - 1.0), 0.78, 1.12)
+		var max_tire: float = tire_grip * load * grip * load_factor
+
+		var speed_floor: float = sqrt(vlong * vlong + SLIP_SPEED_FLOOR * SLIP_SPEED_FLOOR)
+		var slip: float = atan2(vlat, speed_floor)
+		var abs_slip: float = absf(slip)
+		var rise: float = sin(clampf(abs_slip / peak_slip, 0.0, 1.0) * PI * 0.5)
+		var slide: float = smoothstep(peak_slip, peak_slip + SLIDE_GRIP_SPAN, abs_slip)
+		var lat_force: float = -signf(slip) * max_tire * rise * (1.0 - SLIDE_GRIP_FALLOFF * slide)
 
 		var long_force: float = 0.0
 		if _is_driven(i):
 			if drive_input > 0.01 and not handbrake:
 				var speed_ratio: float = clampf(vlong / top_speed, 0.0, 1.0)
-				long_force += drive_input * drive_force * 0.5 * clampf(1.0 - speed_ratio * 0.86, 0.10, 1.0)
+				long_force += drive_input * drive_force * 0.5 * clampf(1.0 - speed_ratio * 0.94, 0.10, 1.0)
 			elif drive_input < -0.01 and vlong > -13.0:
 				long_force += drive_input * reverse_force * 0.5
-		if brake_input > 0.01 and absf(vlong) > 0.3:
-			long_force += -signf(vlong) * brake_input * brake_force * (0.30 if _is_front(i) else 0.22)
-		if handbrake and not _is_front(i) and absf(vlong) > 0.3:
-			long_force += -signf(vlong) * brake_force * 0.24
+		var brake_hold: float = clampf(vlong * BRAKE_HOLD_RATE, -1.0, 1.0)
+		if brake_input > 0.01:
+			var brake_share: float = 0.28 if _is_front(i) else 0.22
+			long_force += -brake_hold * minf(brake_input * brake_force * brake_share, max_tire * 0.95)
+		if handbrake and not _is_front(i):
+			long_force += -brake_hold * minf(brake_force * HANDBRAKE_BRAKE, max_tire)
 		if absf(drive_input) < 0.01 and brake_input < 0.01:
 			var roll: float = float(SURFACE_ROLL.get(surface, 0.0))
 			long_force += -vlong * (18.0 + roll * 22.0)
 			# Parking hold: a released car settles instead of creeping downhill.
-			if absf(v_fwd) < 0.8:
-				long_force += -signf(vlong) * minf(950.0, absf(vlong) * 4200.0)
+			var hold_blend: float = clampf(1.0 - absf(v_fwd) / 1.2, 0.0, 1.0)
+			long_force += -vlong * PARK_HOLD_RATE * hold_blend
 
-		var room: float = sqrt(maxf(0.0, max_tire * max_tire - lat_force * lat_force))
-		long_force = clampf(long_force, -room, room)
+		var demand: float = sqrt(long_force * long_force + lat_force * lat_force) / maxf(max_tire, 1.0)
+		if demand > 1.0:
+			long_force /= demand
+			lat_force /= demand
 		apply_force(fwd * long_force + right * lat_force, arm)
 
 		var lateral_slip: float = absf(vlat)
