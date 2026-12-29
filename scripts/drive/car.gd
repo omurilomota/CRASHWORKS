@@ -75,6 +75,12 @@ var handbrake: bool = false
 var controls_enabled: bool = true
 ## Optional World hook: (world_position, base_surface) -> surface name.
 var surface_provider: Callable = Callable()
+## Damage penalties; the neutral values leave the handling untouched.
+var damage_power_scale: float = 1.0
+var damage_grip_scale: float = 1.0
+var damage_front_grip: float = 1.0
+var damage_steer_pull: float = 0.0
+var damage_speed_cap: float = 1.0
 
 var steer_angle: float = 0.0
 var wheel_grounded: Array[bool] = [false, false, false, false]
@@ -174,7 +180,7 @@ func _drive_step(delta: float) -> void:
 
 	var speed_scale: float = clampf(absf(v_fwd) / 38.0, 0.0, 1.0)
 	var steer_limit: float = lerpf(steer_low_speed, steer_high_speed, smoothstep(0.0, 1.0, speed_scale))
-	var steer_target: float = -clampf(steer_input, -1.0, 1.0) * steer_limit
+	var steer_target: float = clampf(-clampf(steer_input, -1.0, 1.0) * steer_limit + damage_steer_pull * steer_limit, -steer_limit, steer_limit)
 	var rate: float = steer_rate * lerpf(1.0, 0.62, speed_scale)
 	if absf(steer_input) <= 0.01 and absf(steer_target) < absf(steer_angle):
 		rate *= 1.7
@@ -271,7 +277,9 @@ func _drive_step(delta: float) -> void:
 		var vlong: float = point_vel.dot(fwd)
 		var vlat: float = point_vel.dot(right)
 
-		var grip: float = surface_grip
+		var grip: float = surface_grip * damage_grip_scale
+		if i == front_wheels[0]:
+			grip *= damage_front_grip
 		if handbrake and not _is_front(i):
 			grip *= handbrake_grip
 		var load_factor: float = clampf(1.0 - LOAD_SENSITIVITY * (load / static_load - 1.0), 0.78, 1.12)
@@ -287,10 +295,10 @@ func _drive_step(delta: float) -> void:
 		var long_force: float = 0.0
 		if _is_driven(i):
 			if drive_input > 0.01 and not handbrake:
-				var speed_ratio: float = clampf(vlong / top_speed, 0.0, 1.0)
-				long_force += drive_input * drive_force * 0.5 * clampf(1.0 - speed_ratio * 0.94, 0.10, 1.0)
+				var speed_ratio: float = clampf(vlong / maxf(top_speed * damage_speed_cap, 1.0), 0.0, 1.0)
+				long_force += drive_input * drive_force * damage_power_scale * 0.5 * clampf(1.0 - speed_ratio * 0.94, 0.10, 1.0)
 			elif drive_input < -0.01 and vlong > -13.0:
-				long_force += drive_input * reverse_force * 0.5
+				long_force += drive_input * reverse_force * damage_power_scale * 0.5
 		var brake_hold: float = clampf(vlong * BRAKE_HOLD_RATE, -1.0, 1.0)
 		if brake_input > 0.01:
 			var brake_share: float = 0.28 if _is_front(i) else 0.22
@@ -371,6 +379,14 @@ func _update_model(delta: float) -> void:
 			wheel_roll[i] = fposmod(wheel_roll[i] + (v_fwd / wheel_radius) * delta, TAU)
 	if _model != null and _model.has_method("apply_wheels"):
 		_model.call("apply_wheels", steer_angle, wheel_roll, wheel_grounded, wheel_compression)
+
+
+func set_damage_state(power_scale: float, grip_scale: float, steer_pull: float, speed_cap: float, front_grip: float = 1.0) -> void:
+	damage_power_scale = clampf(power_scale, 0.05, 1.0)
+	damage_grip_scale = clampf(grip_scale, 0.05, 1.0)
+	damage_steer_pull = clampf(steer_pull, -0.9, 0.9)
+	damage_speed_cap = clampf(speed_cap, 0.1, 1.0)
+	damage_front_grip = clampf(front_grip, 0.05, 1.0)
 
 
 func set_body_style_id(id: String) -> void:
