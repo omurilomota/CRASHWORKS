@@ -79,6 +79,9 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventKey:
 		var key_event: InputEventKey = event
 		pressed = key_event.pressed and not key_event.echo
+	elif event is InputEventJoypadButton:
+		var joypad_event: InputEventJoypadButton = event
+		pressed = joypad_event.pressed and (joypad_event.button_index == JOY_BUTTON_A or joypad_event.button_index == JOY_BUTTON_START)
 	if pressed:
 		_on_enter_pressed()
 		get_viewport().set_input_as_handled()

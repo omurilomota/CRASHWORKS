@@ -2,6 +2,7 @@ class_name Obstacle
 extends Node3D
 
 const ThemeFactory = preload("res://scripts/theme_factory.gd")
+const MeshKit = preload("res://scripts/art/mesh_kit.gd")
 
 ## Five placeable obstacle archetypes plus the fixed target wall. Static props
 ## break into pooled chunks; dynamic props receive real impulses.
@@ -67,32 +68,33 @@ func _make_static_box(size_value: Vector3, box_position: Vector3, color: Color, 
 
 func _build_bricks() -> void:
 	_make_static_box(Vector3(3.0, 2.4, 0.52), Vector3(0.0, 1.2, 0.0), ThemeFactory.HAZARD, Vector3.ZERO, false)
-	for row: int in range(4):
-		for column: int in range(4):
-			var offset_x: float = (float(column) - 1.5) * 0.74 + (0.36 if row % 2 == 1 else 0.0)
-			var color: Color = ThemeFactory.HAZARD if (row + column) % 3 == 0 else ThemeFactory.STEEL.darkened(0.15)
-			ThemeFactory.box(visual_root, "Brick", Vector3(0.7, 0.52, 0.5), Vector3(offset_x, 0.32 + float(row) * 0.56, 0.0), ThemeFactory.material(color, 0.05))
+	var wall: MultiMeshInstance3D = MeshKit.brick_wall_multimesh(6, 4, 0.035, [ThemeFactory.HAZARD, ThemeFactory.STEEL])
+	wall.position = Vector3(0.0, -0.08, 0.0)
+	wall.scale = Vector3(0.72, 0.68, 1.0)
+	visual_root.add_child(wall)
 
 
 func _build_ramp() -> void:
 	var angle: float = deg_to_rad(18.0)
-	_make_static_box(Vector3(3.0, 0.25, 3.2), Vector3(0.0, 0.48, 0.0), ThemeFactory.AMBER, Vector3(angle, 0.0, 0.0), true)
-	for i: int in range(5):
-		ThemeFactory.box(visual_root, "RampStripe", Vector3(2.7, 0.035, 0.18), Vector3(0.0, 0.64 + float(i) * 0.17, -1.2 + float(i) * 0.55), ThemeFactory.unshaded_material(ThemeFactory.GRAPHITE, 0.0))
+	_make_static_box(Vector3(3.0, 0.25, 3.2), Vector3(0.0, 0.48, 0.0), ThemeFactory.AMBER, Vector3(angle, 0.0, 0.0), false)
+	MeshKit.ramp(visual_root, "RampDetail")
 
 
 func _build_concrete() -> void:
-	_make_static_box(Vector3(3.0, 1.35, 0.65), Vector3(0.0, 0.68, 0.0), ThemeFactory.STEEL.darkened(0.2), Vector3.ZERO, true)
+	_make_static_box(Vector3(3.0, 1.35, 0.65), Vector3(0.0, 0.68, 0.0), ThemeFactory.STEEL.darkened(0.2), Vector3.ZERO, false)
+	var concrete_detail: Node3D = MeshKit.barrier(visual_root, "ConcreteDetail")
+	concrete_detail.position.y = 0.68
 	ThemeFactory.box(visual_root, "ConcreteStripe", Vector3(2.7, 0.16, 0.68), Vector3(0.0, 0.85, 0.0), ThemeFactory.unshaded_material(ThemeFactory.AMBER, 0.15))
 
 
 func _build_boxes() -> void:
 	for i: int in range(3):
 		var body: RigidBody3D = _make_dynamic_box(Vector3((float(i % 2) - 0.5) * 0.18, 0.62 + float(i) * 1.18, 0.0), Vector3(1.18, 1.12, 1.18), ThemeFactory.AMBER.darkened(0.08 + float(i) * 0.05))
+		MeshKit.crate(body, "CrateDetail", Vector3(1.18, 1.12, 1.18))
 		ThemeFactory.box(body, "BoxTape", Vector3(1.2, 0.12, 1.2), Vector3(0.0, 0.0, 0.0), ThemeFactory.unshaded_material(ThemeFactory.BONE, 0.0))
 
 
-func _make_dynamic_box(body_position: Vector3, size_value: Vector3, color: Color) -> RigidBody3D:
+func _make_dynamic_box(body_position: Vector3, size_value: Vector3, _color: Color) -> RigidBody3D:
 	var body: RigidBody3D = RigidBody3D.new()
 	body.name = "BoxBody"
 	body.position = body_position
@@ -109,7 +111,6 @@ func _make_dynamic_box(body_position: Vector3, size_value: Vector3, color: Color
 	var collision: CollisionShape3D = CollisionShape3D.new()
 	collision.shape = shape
 	body.add_child(collision)
-	ThemeFactory.box(body, "BoxMesh", size_value, Vector3.ZERO, ThemeFactory.material(color, 0.05))
 	dynamic_bodies.append(body)
 	return body
 
@@ -132,8 +133,7 @@ func _build_barrel() -> void:
 	var collision: CollisionShape3D = CollisionShape3D.new()
 	collision.shape = shape
 	body.add_child(collision)
-	ThemeFactory.cylinder(body, "BarrelMesh", 0.46, 1.45, Vector3.ZERO, ThemeFactory.material(ThemeFactory.HAZARD, 0.35))
-	ThemeFactory.cylinder(body, "BarrelBand", 0.48, 0.12, Vector3(0.0, 0.35, 0.0), ThemeFactory.unshaded_material(ThemeFactory.AMBER, 0.3))
+	MeshKit.barrel(body, "BarrelDetail")
 	dynamic_bodies.append(body)
 	dynamic_collider = body
 

@@ -11,6 +11,7 @@ var meshes: Array[MeshInstance3D] = []
 var shapes: Array[BoxShape3D] = []
 var materials: Array[StandardMaterial3D] = []
 var max_active: int = 36
+var simulation_time: float = 0.0
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 
@@ -74,7 +75,7 @@ func spawn(at: Vector3, velocity: Vector3, color: Color, large: bool = false) ->
 		body.angular_velocity = Vector3(rng.randf_range(-5.0, 5.0), rng.randf_range(-5.0, 5.0), rng.randf_range(-5.0, 5.0))
 		body.visible = true
 		body.set_meta("active", true)
-		body.set_meta("spawn_time", Time.get_ticks_msec() / 1000.0)
+		body.set_meta("spawn_time", simulation_time)
 		# Deferred state changes are safe from body_entered/physics callbacks.
 		body.set_deferred("freeze", false)
 		body.set_deferred("collision_layer", 1)
@@ -89,13 +90,13 @@ func _box_mesh(size_value: Vector3) -> BoxMesh:
 	return mesh
 
 
-func _physics_process(_delta: float) -> void:
-	var now: float = Time.get_ticks_msec() / 1000.0
+func _physics_process(delta: float) -> void:
+	simulation_time += delta
 	for body: RigidBody3D in bodies:
 		if not bool(body.get_meta("active", false)):
 			continue
-		var spawn_time: float = float(body.get_meta("spawn_time", now))
-		if now - spawn_time > 6.0 or body.global_position.y < -4.0:
+		var spawn_time: float = float(body.get_meta("spawn_time", simulation_time))
+		if simulation_time - spawn_time > 6.0 or body.global_position.y < -4.0:
 			deactivate(body)
 
 

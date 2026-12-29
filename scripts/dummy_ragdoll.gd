@@ -2,6 +2,7 @@ class_name DummyRagdoll
 extends Node3D
 
 const ThemeFactory = preload("res://scripts/theme_factory.gd")
+const MeshKit = preload("res://scripts/art/mesh_kit.gd")
 
 ## Abstract crash-test robot made only from capsules, spheres and 6DOF joints.
 ## It contains no human model, face, blood, or gore assets.
@@ -58,21 +59,16 @@ func _make_capsule(body_name: String, body_position: Vector3, radius: float, hei
 	var collision: CollisionShape3D = CollisionShape3D.new()
 	collision.shape = shape
 	body.add_child(collision)
-	var mesh: CapsuleMesh = CapsuleMesh.new()
-	mesh.radius = radius
-	mesh.height = shape.height
-	mesh.radial_segments = 10
-	mesh.rings = 4
-	var visual: MeshInstance3D = MeshInstance3D.new()
-	visual.name = "DummyShell"
-	visual.mesh = mesh
-	visual.material_override = ThemeFactory.material(ThemeFactory.BONE, 0.05)
-	body.add_child(visual)
+	MeshKit.bot_capsule(body, "DummyShell", radius, shape.height, Vector3.ZERO, ThemeFactory.material(ThemeFactory.BONE, 0.05))
+	# Exposed mechanical ball joints keep the abstract robot silhouette.
+	MeshKit.bot_joint(body, "ShoulderJoint", radius * 0.42, Vector3(0.0, shape.height * 0.34, 0.0))
+	MeshKit.bot_joint(body, "HipJoint", radius * 0.42, Vector3(0.0, -shape.height * 0.34, 0.0))
 	if quadrant:
 		# Black/bone quadrants are the crash-test dummy language, not a face.
 		ThemeFactory.box(body, "QuadrantBlack", Vector3(radius * 0.82, radius * 0.82, 0.035), Vector3(-radius * 0.42, 0.08, -radius * 0.92), ThemeFactory.material(ThemeFactory.BLACK, 0.0))
 		ThemeFactory.box(body, "QuadrantBone", Vector3(radius * 0.82, radius * 0.82, 0.037), Vector3(radius * 0.42, 0.08, -radius * 0.93), ThemeFactory.material(ThemeFactory.BONE, 0.0))
 		ThemeFactory.box(body, "ChestStripe", Vector3(radius * 1.65, 0.07, 0.04), Vector3(0.0, -radius * 0.55, -radius * 0.94), ThemeFactory.unshaded_material(ThemeFactory.AMBER, 0.3))
+		MeshKit.serial_label(body, "ROBOT-%02d" % bodies.size(), Vector3(0.0, -radius * 0.15, -radius * 0.98), 0.004)
 	return body
 
 
@@ -83,8 +79,11 @@ func _make_sphere(body_name: String, body_position: Vector3, radius: float, mass
 	var collision: CollisionShape3D = CollisionShape3D.new()
 	collision.shape = shape
 	body.add_child(collision)
-	ThemeFactory.sphere(body, "HeadShell", radius, Vector3.ZERO, ThemeFactory.material(ThemeFactory.BONE, 0.05))
+	MeshKit.bot_sphere(body, "HeadShell", radius, Vector3.ZERO, ThemeFactory.material(ThemeFactory.BONE, 0.05))
 	ThemeFactory.box(body, "HeadBand", Vector3(radius * 1.7, radius * 0.34, 0.035), Vector3(0.0, 0.02, -radius * 0.94), ThemeFactory.material(ThemeFactory.BLACK, 0.0))
+	MeshKit.robot_faceplate(body, "RobotFaceplate", radius, Vector3(0.0, 0.0, -radius * 0.94))
+	MeshKit.bot_joint(body, "NeckJoint", radius * 0.38, Vector3(0.0, -radius * 0.92, 0.0))
+	MeshKit.serial_label(body, "UNIT-%02d" % bodies.size(), Vector3(0.0, radius * 0.48, -radius * 0.96), 0.004)
 	return body
 
 
