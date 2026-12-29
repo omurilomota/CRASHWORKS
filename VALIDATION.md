@@ -1,27 +1,62 @@
-# VERIFIED vs UNVERIFIED
+# VALIDATION — OPEN DRIVE
 
-## Verified statically
+Ambiente da validação: Windows x86_64, Godot **4.8.stable.official.6b1d9928d**,
+templates Web 4.8 instalados, Node 24, Chrome instalado, Python 3.14.
 
-- The workspace contains procedural GDScript assets and no C# source files.
-- EN and PT-BR localization tables are being checked for identical unique key sets.
-- `tools/validate.py` checks required files, prohibited APIs, WAV format/mappings and project/export settings.
-- The normal seed is `202603`; player cap is 8; body budget is 70; debris tiers are 36/24/14 with pool cap 60; replay is capped at 1800 fixed 1/60 s frames and speed 0.05–2.0.
+## O que foi executado
 
-## Verified in this continuation
+| Verificação | Comando | Resultado |
+| --- | --- | --- |
+| Importação do projeto | `godot --headless --path . --import` | exit 0, sem erros de script |
+| Física do carro (solo plano, rampa, freio, ré, esterço, derrapagem, reset) | `godot --headless --path . test/car_runner.tscn` | `CAR_FAILURES=0` |
+| Mundo (estradas, colisores, terreno, vegetação, props, poças, reset) | `godot --headless --path . test/world_runner.tscn` | `WORLD_FAILURES=0` |
+| Fluxo real do jogo (intro, input, aceleração, freio/ré, reset, câmera, pausa, mudo, áudio) | `godot --headless --path . test/drive_runner.tscn` | `DRIVE_FAILURES=0` |
+| Interações (cones, barreiras, poças, restaurar cenário) | `godot --headless --path . test/props_runner.tscn` | `PROPS_FAILURES=0` |
+| Áudio/telemetria/l10n | `godot --headless --path . test/audio_runner.tscn` | `AUDIO_FAILURES=0` |
+| Desempenho em janela real (1280×720) | `godot --path . test/perf_runner.tscn` | `PERF_FAILURES=0` — ~100 FPS, máx. 280 draw calls, 417 objetos, física média 0,72 ms |
+| Checagens estáticas | `python tools/validate.py` | `VALIDATE_FAILURES=0 (checks=82)` |
+| Export Web release | `godot --headless --path . --export-release "Web" build/index.html` | `index.html`, `index.js` (~283 KB), `index.pck` (~398 KB), `index.wasm` (~32 MB) |
+| Navegador real | Chrome headless + CDP (`web_check.mjs`) contra `tools/serve_web.py` | WebGL2 Compatibility; 0 exceções; intro, clique, W/D, C, resize 900×600, Esc e M/R exercitados com screenshots |
 
-- Headless Godot 4.8 import and all 12 headless runners passed after the restart lifecycle fix.
-- `determinism_runner` compared three consecutive 90-physics-tick runs using the production `restart_run()` path with seed `202603`; metrics, impact counts, chassis transforms, and broken-part lists matched, with `DETERMINISM_FAILURES=0`.
-- `workflow_runner` completed the launch/replay/report flow and 10 restarts with `WORKFLOW_FAILURES=0`.
-- Static validation passed with 28 required files, 18 WAVs, and `VALIDATE_FAILURES=0`.
+### Evidências do navegador
 
-## Not yet verified in this continuation
+- Console do Chrome: apenas as três linhas de inicialização do Godot
+  (`Godot Engine v4.8.stable`, `OpenGL ES 3.0 (WebGL 2.0 …) Compatibility`,
+  `single-threaded, no GDExtension support`). `EXCEPTION_COUNT 0`.
+- `DIMS {"inner":[900,600],"canvas":[900,600,900,600]}` — o canvas acompanha o
+  redimensionamento.
+- Screenshots em `~/.capy/work/web/` (intro, direção a 45 km/h, curva com
+  marcas de derrapagem, câmera ampla redimensionada, pausa, após reset).
 
-- Real rendering, audio output, photo capture, and chamber draw-call count; headless rendering monitors do not measure these.
-- Save migration in a second process.
-- Full Web export and real Chrome/Edge/Firefox audio, touch, resize, FPS/draw calls and payload checks.
+### Números do spike de física (bancada headless, mesmo carro/pneus)
 
-## Web status
+| Métrica | Raycast próprio | `VehicleBody3D` |
+| --- | --- | --- |
+| 0–100 km/h | 10,3 s (força inicial 4,4 kN; ajustada depois) | não atingiu no sentido correto (sinal invertido no teste) |
+| Frenagem 80 km/h | 25,5 m | 7,2 m (força 9 kN) |
+| Curva 60 km/h | 0,98 g, 2,9° de rolagem | 2,17 g, 5,9° |
+| Freio de mão (deriva a 1 s) | 2,03 rad/s, 10° de deriva | 1,97 rad/s, 93° (pião) |
+| Velocidade máxima | 124 km/h | 204 km/h |
+| Rampa 12° | subiu 40 m em 4 s | subiu 62 m em 4 s |
 
-**export web NÃO validado**
+O raycast próprio foi escolhido por permitir curva progressiva, deriva
+controlável e aderência por superfície. A força de tração final foi ajustada
+para 6,6 kN (≈53 km/h em 3 s no teste automatizado).
 
-Until official Godot 4.8 Web templates and real browsers are available, do not claim Web export or browser validation. Required manual steps are recorded in README.md.
+## Limitações e o que NÃO foi validado
+
+- **Ouvir o áudio**: estado dos players, unlock, mute, volumes e ausência de
+  erros foram verificados; a qualidade sonora percebida não foi ouvida por
+  ninguém neste processo.
+- **Controles touch**: os botões existem e são construídos/testados quanto à
+  presença apenas por código; não foram exercitados em aparelho sensível ao
+  toque nem em emulação touch.
+- **Desempenho em hardware modesto/celular**: medido apenas na máquina de
+  desenvolvimento (GPU real em janela, ~100 FPS) e no Chrome headless com
+  SwiftShader (sem valor de desempenho).
+- **Firefox e Safari**: não testados. Só Chrome/Edge (Chromium) local.
+- **Safari/iOS audio unlock e fullscreen**: fora do escopo desta rodada.
+- **Deformação de carroceria, múltiplos veículos, geração infinita**: fora do
+  escopo da primeira versão.
+- `test/capture_runner` e `test/perf_runner` exigem janela; em ambiente sem
+  display use apenas os runners headless.

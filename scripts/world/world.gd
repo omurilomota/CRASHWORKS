@@ -1,0 +1,352 @@
+class_name DriveWorld
+extends Node3D
+## Compact valley: faceted terrain, spline roads, pond, scenery and reset
+## points. Everything is generated deterministically on _ready().
+
+const SIZE: float = 640.0
+const GRID: int = 129
+const POND: Vector2 = Vector2(212.0, -70.0)
+const POND_RADIUS: float = 38.0
+const SPAWN: Vector3 = Vector3(60.0, 0.0, 120.0)
+const BOUNDARY: float = 312.0
+const PAD_CENTER: Vector2 = Vector2(86.0, 142.0)
+const PAD_HALF: Vector2 = Vector2(14.5, 10.5)
+const PAD_MARGIN: float = 3.5
+
+var network: RoadNetwork = RoadNetwork.new()
+var heights: Array[PackedFloat32Array] = []
+var pond_water_y: float = 0.0
+var pad_ground_y: float = 0.0
+var puddles: Array[Dictionary] = []
+var grass_body: StaticBody3D
+var sun: DirectionalLight3D
+var environment: Environment
+var scenery: DriveScenery
+var buildings: DriveBuildings
+var props: DriveProps
+var _built: bool = false
+
+
+func _ready() -> void:
+	build()
+
+
+func build() -> void:
+	if _built:
+		return
+	_built = true
+	pond_water_y = _base_height(POND.x, POND.y) - 0.7
+	network.build(Callable(self, "_base_height"))
+	network.set_height_probe(Callable(self, "_height_sampled"))
+	pad_ground_y = _height_core(PAD_CENTER.x, PAD_CENTER.y)
+	_fill_heights()
+	_build_terrain()
+	var road_root: Node3D = Node3D.new()
+	road_root.name = "Roads"
+	add_child(road_root)
+	network.build_visuals(road_root)
+	_build_water()
+	_build_boundary()
+	_setup_environment()
+	scenery = DriveScenery.new()
+	scenery.name = "Scenery"
+	add_child(scenery)
+	scenery.build(self)
+	buildings = DriveBuildings.new()
+	buildings.name = "Buildings"
+	add_child(buildings)
+	buildings.build(self)
+	props = DriveProps.new()
+	props.name = "Props"
+	add_child(props)
+	props.build(self)
+
+
+## Analytic terrain before roads and pond are carved in.
+func _base_height(x: float, z: float) -> float:
+	var h: float = 2.0
+	h += 3.2 * sin(x * 0.013 + 0.6) * cos(z * 0.011 - 0.4)
+	h += 1.9 * sin((x + z) * 0.019 + 1.1)
+	h += 1.1 * sin(x * 0.031 - z * 0.026 + 0.5)
+	h += 17.0 * _gauss(x, z, -186.0, -146.0, 58.0)
+	h += 5.5 * _gauss(x, z, 150.0, 150.0, 60.0)
+	h += 9.0 * _gauss(x, z, 30.0, -30.0, 46.0)
+	var edge: float = maxf(absf(x), absf(z))
+	h += 26.0 * smoothstep(200.0, 320.0, edge)
+	return h
+
+
+func _gauss(x: float, z: float, cx: float, cz: float, sigma: float) -> float:
+	var dx: float = x - cx
+	var dz: float = z - cz
+	return exp(-(dx * dx + dz * dz) / (2.0 * sigma * sigma))
+
+
+## Final terrain height: base, pond bowl, road corridor and flat pad.
+func height_at(x: float, z: float) -> float:
+	var h: float = _height_core(x, z)
+	var dx: float = absf(x - PAD_CENTER.x) - PAD_HALF.x
+	var dz: float = absf(z - PAD_CENTER.y) - PAD_HALF.y
+	var edge: float = maxf(dx, dz)
+	if edge < PAD_MARGIN:
+		h = lerpf(h, pad_ground_y, smoothstep(PAD_MARGIN, 0.0, edge))
+	return h
+
+
+func _height_core(x: float, z: float) -> float:
+	var h: float = _base_height(x, z)
+	var pond_d: float = Vector2(x, z).distance_to(POND)
+	if pond_d < 48.0:
+		var t: float = smoothstep(48.0, 24.0, pond_d)
+		var bowl: float = pond_water_y - 1.5 + pow(minf(pond_d / POND_RADIUS, 1.5), 2.0) * 4.2
+		h = lerpf(h, bowl, t)
+	var near: Dictionary = network.nearest(x, z)
+	if bool(near.get("valid", false)):
+		var dist: float = float(near["dist"])
+		if dist < RoadNetwork.BLEND_END:
+			var blend: float = smoothstep(RoadNetwork.BLEND_END, RoadNetwork.BLEND_START, dist)
+			h = lerpf(h, float(near["y"]) - 0.10, blend)
+	return h
+
+
+func _height_sampled(x: float, z: float) -> float:
+	return height_at(x, z)
+
+
+func _fill_heights() -> void:
+	heights.clear()
+	var half: float = SIZE * 0.5
+	var step: float = SIZE / float(GRID - 1)
+	for iz: int in range(GRID):
+		var row: PackedFloat32Array = PackedFloat32Array()
+		row.resize(GRID)
+		var z: float = -half + float(iz) * step
+		for ix: int in range(GRID):
+			var x: float = -half + float(ix) * step
+			row[ix] = height_at(x, z)
+		heights.append(row)
+
+
+func terrain_height(x: float, z: float) -> float:
+	var half: float = SIZE * 0.5
+	var step: float = SIZE / float(GRID - 1)
+	var fx: float = clampf((x + half) / step, 0.0, float(GRID - 1.001))
+	var fz: float = clampf((z + half) / step, 0.0, float(GRID - 1.001))
+	var ix: int = int(floorf(fx))
+	var iz: int = int(floorf(fz))
+	var tx: float = fx - float(ix)
+	var tz: float = fz - float(iz)
+	var h00: float = heights[iz][ix]
+	var h10: float = heights[iz][ix + 1]
+	var h01: float = heights[iz + 1][ix]
+	var h11: float = heights[iz + 1][ix + 1]
+	return lerpf(lerpf(h00, h10, tx), lerpf(h01, h11, tx), tz)
+
+
+func _terrain_color(x: float, z: float, h: float, ny: float) -> Color:
+	var noise: float = 0.5 + 0.5 * sin(x * 0.041 + sin(z * 0.037) * 2.0) * cos(z * 0.029 - x * 0.013)
+	var lush: Color = Color("6f9c4b").lerp(Color("527f3e"), noise)
+	var dry: Color = Color("9aa55c")
+	var pond_d: float = Vector2(x, z).distance_to(POND)
+	if pond_d < 46.0:
+		var sand: float = smoothstep(pond_water_y + 2.4, pond_water_y + 0.2, h)
+		lush = lush.lerp(Color("cdbb8c"), sand)
+	if h > 24.0:
+		var rock: float = smoothstep(24.0, 38.0, h)
+		lush = lush.lerp(Color("a3a085"), rock * 0.65)
+	if x > 110.0 and z > 60.0 and z < 190.0:
+		lush = lush.lerp(dry, 0.45)
+	if ny < 0.84:
+		lush = lush.lerp(Color("8f8877"), clampf((0.84 - ny) / 0.25, 0.0, 1.0))
+	return lush
+
+
+func _build_terrain() -> void:
+	var half: float = SIZE * 0.5
+	var step: float = SIZE / float(GRID - 1)
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var material: StandardMaterial3D = StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.roughness = 0.96
+	material.metallic = 0.0
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	st.set_material(material)
+	var faces: PackedVector3Array = PackedVector3Array()
+	faces.resize(((GRID - 1) * (GRID - 1) * 2) * 3)
+	var cursor: int = 0
+	for iz: int in range(GRID - 1):
+		var z0: float = -half + float(iz) * step
+		var z1: float = z0 + step
+		for ix: int in range(GRID - 1):
+			var x0: float = -half + float(ix) * step
+			var x1: float = x0 + step
+			var h00: float = heights[iz][ix]
+			var h10: float = heights[iz][ix + 1]
+			var h01: float = heights[iz + 1][ix]
+			var h11: float = heights[iz + 1][ix + 1]
+			var p00: Vector3 = Vector3(x0, h00, z0)
+			var p10: Vector3 = Vector3(x1, h10, z0)
+			var p01: Vector3 = Vector3(x0, h01, z1)
+			var p11: Vector3 = Vector3(x1, h11, z1)
+			# Split along the shorter diagonal for cleaner slopes.
+			var tris: Array = [[p00, p10, p11], [p00, p11, p01]] if absf(h00 - h11) <= absf(h10 - h01) else [[p00, p10, p01], [p10, p11, p01]]
+			for tri: Array in tris:
+				var a: Vector3 = tri[0]
+				var b: Vector3 = tri[1]
+				var c: Vector3 = tri[2]
+				var normal: Vector3 = (b - a).cross(c - a).normalized()
+				if normal.y < 0.0:
+					var tmp: Vector3 = b
+					b = c
+					c = tmp
+					normal = -normal
+				var cx: float = (a.x + b.x + c.x) / 3.0
+				var cz: float = (a.z + b.z + c.z) / 3.0
+				var cy: float = (a.y + b.y + c.y) / 3.0
+				var color: Color = _terrain_color(cx, cz, cy, normal.y)
+				for point: Vector3 in [a, b, c]:
+					st.set_normal(normal)
+					st.set_color(color)
+					st.add_vertex(point)
+				faces[cursor] = a
+				faces[cursor + 1] = b
+				faces[cursor + 2] = c
+				cursor += 3
+	var mesh: ArrayMesh = st.commit()
+	var terrain: MeshInstance3D = MeshInstance3D.new()
+	terrain.name = "Terrain"
+	terrain.mesh = mesh
+	terrain.material_override = material
+	terrain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	add_child(terrain)
+	grass_body = StaticBody3D.new()
+	grass_body.name = "TerrainBody"
+	grass_body.set_meta("surface", "grass")
+	grass_body.set_meta("kind", "ground")
+	var shape: CollisionShape3D = CollisionShape3D.new()
+	var concave: ConcavePolygonShape3D = ConcavePolygonShape3D.new()
+	concave.backface_collision = true
+	concave.set_faces(faces)
+	shape.shape = concave
+	grass_body.add_child(shape)
+	add_child(grass_body)
+
+
+func _build_water() -> void:
+	var water_mat: StandardMaterial3D = StandardMaterial3D.new()
+	water_mat.albedo_color = Color(0.24, 0.53, 0.58, 0.88)
+	water_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	water_mat.roughness = 0.08
+	water_mat.metallic = 0.25
+	water_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_material(water_mat)
+	var segments: int = 28
+	var radius: float = POND_RADIUS + 9.0
+	for i: int in range(segments):
+		var a0: float = TAU * float(i) / float(segments)
+		var a1: float = TAU * float(i + 1) / float(segments)
+		var p0: Vector3 = Vector3(POND.x, pond_water_y, POND.y)
+		var p1: Vector3 = Vector3(POND.x + cos(a0) * radius, pond_water_y, POND.y + sin(a0) * radius)
+		var p2: Vector3 = Vector3(POND.x + cos(a1) * radius, pond_water_y, POND.y + sin(a1) * radius)
+		for point: Vector3 in [p0, p2, p1]:
+			st.set_normal(Vector3.UP)
+			st.add_vertex(point)
+	var mesh: ArrayMesh = st.commit()
+	var water: MeshInstance3D = MeshInstance3D.new()
+	water.name = "Pond"
+	water.mesh = mesh
+	water.material_override = water_mat
+	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(water)
+
+
+func _build_boundary() -> void:
+	var boundary: StaticBody3D = StaticBody3D.new()
+	boundary.name = "Boundary"
+	boundary.set_meta("surface", "grass")
+	boundary.set_meta("kind", "boundary")
+	for side: int in range(4):
+		var shape: CollisionShape3D = CollisionShape3D.new()
+		var box: BoxShape3D = BoxShape3D.new()
+		box.size = Vector3(4.0, 120.0, BOUNDARY * 2.0) if side < 2 else Vector3(BOUNDARY * 2.0, 120.0, 4.0)
+		shape.shape = box
+		var sign_value: float = 1.0 if side % 2 == 0 else -1.0
+		shape.position = Vector3(sign_value * (BOUNDARY + 2.0), 30.0, 0.0) if side < 2 else Vector3(0.0, 30.0, sign_value * (BOUNDARY + 2.0))
+		boundary.add_child(shape)
+	add_child(boundary)
+
+
+func _setup_environment() -> void:
+	var sky_material: ProceduralSkyMaterial = ProceduralSkyMaterial.new()
+	sky_material.sky_top_color = Color("3d6ea6")
+	sky_material.sky_horizon_color = Color("f4cfa4")
+	sky_material.sky_curve = 0.12
+	sky_material.sky_energy_multiplier = 1.0
+	sky_material.ground_bottom_color = Color("4b5a55")
+	sky_material.ground_horizon_color = Color("d9bf9b")
+	sky_material.ground_curve = 0.08
+	sky_material.sun_angle_max = 22.0
+	sky_material.sun_curve = 0.08
+	var sky: Sky = Sky.new()
+	sky.sky_material = sky_material
+	environment = Environment.new()
+	environment.background_mode = Environment.BG_SKY
+	environment.sky = sky
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	environment.ambient_light_energy = 0.46
+	environment.ambient_light_sky_contribution = 1.0
+	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	environment.tonemap_exposure = 0.96
+	environment.fog_enabled = true
+	environment.fog_light_color = Color("e9d3b4")
+	environment.fog_light_energy = 1.0
+	environment.fog_density = 0.0011
+	environment.fog_sky_affect = 0.25
+	var world_env: WorldEnvironment = WorldEnvironment.new()
+	world_env.name = "WorldEnvironment"
+	world_env.environment = environment
+	add_child(world_env)
+	sun = DirectionalLight3D.new()
+	sun.name = "Sun"
+	sun.rotation_degrees = Vector3(-38.0, -52.0, 0.0)
+	sun.light_color = Color(1.0, 0.92, 0.78)
+	sun.light_energy = 1.08
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 150.0
+	sun.directional_shadow_split_1 = 0.28
+	sun.directional_shadow_blend_splits = true
+	sun.shadow_bias = 0.06
+	sun.shadow_normal_bias = 1.4
+	add_child(sun)
+
+
+func spawn_transform() -> Transform3D:
+	var near: Dictionary = network.nearest(SPAWN.x, SPAWN.z)
+	var index: int = int(near.get("index", 0))
+	return network.nearest_transform(network.sample_pos[index].x, network.sample_pos[index].z)
+
+
+func reset_transform(position_value: Vector3) -> Transform3D:
+	return network.nearest_transform(position_value.x, position_value.z)
+
+
+func surface_for(world_position: Vector3, base_surface: String) -> String:
+	for puddle: Dictionary in puddles:
+		var center: Vector2 = puddle["center"] as Vector2
+		var offset: Vector2 = Vector2(world_position.x, world_position.z) - center
+		var angle: float = float(puddle.get("angle", 0.0))
+		var cos_a: float = cos(-angle)
+		var sin_a: float = sin(-angle)
+		var local: Vector2 = Vector2(offset.x * cos_a - offset.y * sin_a, offset.x * sin_a + offset.y * cos_a)
+		var radii: Vector2 = puddle["radii"] as Vector2
+		if (local.x * local.x) / (radii.x * radii.x) + (local.y * local.y) / (radii.y * radii.y) < 1.0:
+			return "puddle"
+	return base_surface
+
+
+func register_puddle(center: Vector3, radii: Vector2, angle: float) -> void:
+	puddles.append({"center": Vector2(center.x, center.z), "y": center.y, "radii": radii, "angle": angle})

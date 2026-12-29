@@ -1,166 +1,164 @@
 extends Node
-## Runtime playback only uses imported AudioStreamWAV files. There is no
-## procedural audio generation, reverb effects, or Doppler nodes.
+## Audio playback for OPEN DRIVE. Only imported WAV streams are used at
+## runtime; the sounds are synthesised offline by tools/generate_audio.py.
 
 const SFX_FILES: Dictionary = {
 	"thud": "res://audio/thud.wav",
+	"bump": "res://audio/bump.wav",
 	"metal": "res://audio/metal.wav",
-	"whoosh": "res://audio/whoosh.wav",
-	"reward": "res://audio/reward.wav",
 	"click": "res://audio/click.wav",
-	"contract": "res://audio/contract.wav",
-	"crunch_a": "res://audio/crunch_a.wav",
-	"crunch_b": "res://audio/crunch_b.wav",
-	"crunch_c": "res://audio/crunch_c.wav",
-	"glass": "res://audio/glass.wav",
-	"brick_crumble": "res://audio/brick_crumble.wav",
-	"eject_whoosh": "res://audio/eject_whoosh.wav",
-	"slowmo_in": "res://audio/slowmo_in.wav",
-	"slowmo_out": "res://audio/slowmo_out.wav",
-	"star_chime": "res://audio/star_chime.wav",
-	"ui_hover": "res://audio/ui_hover.wav",
-	"explosion_boost": "res://audio/explosion_boost.wav",
+	"splash": "res://audio/splash.wav",
 }
+const LOOP_FILES: Dictionary = {
+	"engine": "res://audio/engine_loop.wav",
+	"skid": "res://audio/skid_loop.wav",
+	"wind": "res://audio/wind_loop.wav",
+	"gravel": "res://audio/gravel_loop.wav",
+	"ambient": "res://audio/ambient_loop.wav",
+}
+const LOOP_BUS: Dictionary = {
+	"engine": "SFX",
+	"skid": "SFX",
+	"wind": "Ambient",
+	"gravel": "SFX",
+	"ambient": "Ambient",
+}
+const DRIVING_LOOPS: Array[String] = ["engine", "skid", "wind", "gravel"]
 
 var streams: Dictionary = {}
+var loop_players: Dictionary = {}
 var sfx_players: Array[AudioStreamPlayer] = []
-var ambient_player: AudioStreamPlayer
-var audio_unlocked: bool = false
-var muted: bool = false
-var paused_for_focus: bool = false
-var player_cursor: int = 0
+var sfx_cursor: int = 0
+var unlocked: bool = false
+var driving_paused: bool = false
+var _engine_pitch: float = 0.7
+var _engine_db: float = -60.0
+var _wind_db: float = -60.0
+var _skid_db: float = -60.0
+var _gravel_db: float = -60.0
+var _ambient_db: float = -60.0
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	for i: int in range(8):
+	for key: String in SFX_FILES.keys():
+		_load_stream(key, str(SFX_FILES[key]), false)
+	for key: String in LOOP_FILES.keys():
+		_load_stream(key, str(LOOP_FILES[key]), true)
+	for i: int in range(6):
 		var player: AudioStreamPlayer = AudioStreamPlayer.new()
 		player.bus = "SFX"
 		add_child(player)
 		sfx_players.append(player)
-	for key: String in SFX_FILES.keys():
-		var path: String = SFX_FILES[key]
-		if ResourceLoader.exists(path):
-			var stream: Resource = load(path)
-			if stream is AudioStreamWAV:
-				streams[key] = stream
-			else:
-				push_warning("AudioManager: %s is not an AudioStreamWAV" % [path])
-		else:
-			push_warning("AudioManager: %s not found" % [path])
-	ambient_player = AudioStreamPlayer.new()
-	ambient_player.bus = "Ambient"
-	add_child(ambient_player)
-	if ResourceLoader.exists("res://audio/ambient.wav"):
-		var ambient_stream: Resource = load("res://audio/ambient.wav")
-		if ambient_stream is AudioStreamWAV:
-			var wav: AudioStreamWAV = ambient_stream as AudioStreamWAV
-			wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
-			wav.loop_begin = 0
-			# 16-bit mono PCM contains two bytes per sample frame.
-			wav.loop_end = int(wav.data.size() * 0.5)
-			ambient_player.stream = wav
-		else:
-			push_warning("AudioManager: ambient.wav is not an AudioStreamWAV")
-	else:
-		push_warning("AudioManager: ambient.wav not found")
-	muted = bool(GameState.get_setting("muted"))
-	if not GameState.settings_changed.is_connected(Callable(self, "_on_settings_changed")):
-		GameState.settings_changed.connect(Callable(self, "_on_settings_changed"))
+	for key: String in LOOP_FILES.keys():
+		var loop_player: AudioStreamPlayer = AudioStreamPlayer.new()
+		loop_player.bus = str(LOOP_BUS.get(key, "SFX"))
+		loop_player.stream = streams.get(key) as AudioStream
+		loop_player.volume_db = -60.0
+		add_child(loop_player)
+		loop_players[key] = loop_player
+	Settings.changed.connect(_apply_settings)
 	_apply_settings()
 
 
-func _input(event: InputEvent) -> void:
-	var is_input: bool = event is InputEventMouseButton or event is InputEventScreenTouch or event is InputEventKey or event is InputEventJoypadButton
-	if is_input and paused_for_focus:
-		resume_audio()
-	if audio_unlocked:
+func _load_stream(key: String, path: String, looping: bool) -> void:
+	if not ResourceLoader.exists(path):
+		push_warning("AudioManager: %s not found" % path)
 		return
-	if is_input:
-		unlock()
+	var resource: Resource = load(path)
+	if not (resource is AudioStreamWAV):
+		push_warning("AudioManager: %s is not an AudioStreamWAV" % path)
+		return
+	var wav: AudioStreamWAV = resource as AudioStreamWAV
+	if looping:
+		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		wav.loop_begin = 0
+		wav.loop_end = int(wav.data.size() / 2)
+	streams[key] = wav
+
+
+func _input(event: InputEvent) -> void:
+	if not unlocked and (event is InputEventKey or event is InputEventMouseButton or event is InputEventScreenTouch):
+		var pressed: bool = false
+		if event is InputEventKey:
+			pressed = (event as InputEventKey).pressed
+		elif event is InputEventMouseButton:
+			pressed = (event as InputEventMouseButton).pressed
+		else:
+			pressed = (event as InputEventScreenTouch).pressed
+		if pressed:
+			unlock()
 
 
 func unlock() -> void:
-	if audio_unlocked:
+	if unlocked:
 		return
-	audio_unlocked = true
-	if ambient_player.stream != null and not ambient_player.playing:
-		ambient_player.play()
+	unlocked = true
+	for key: String in loop_players.keys():
+		var player: AudioStreamPlayer = loop_players[key] as AudioStreamPlayer
+		if player.stream != null and not player.playing:
+			player.play()
+	_ambient_db = -8.0
+	(loop_players["ambient"] as AudioStreamPlayer).volume_db = _ambient_db
+
+
+func set_driving_paused(paused: bool) -> void:
+	driving_paused = paused
+	for key: String in DRIVING_LOOPS:
+		var player: AudioStreamPlayer = loop_players.get(key) as AudioStreamPlayer
+		if player != null:
+			player.stream_paused = paused
+
+
+func update_drive(rpm_ratio: float, load_value: float, speed_kmh: float, skid: float, offroad: bool, grounded: bool, delta: float) -> void:
+	if not unlocked:
+		return
+	var target_pitch: float = lerpf(0.62, 1.98, clampf(rpm_ratio, 0.0, 1.0))
+	_engine_pitch = lerpf(_engine_pitch, target_pitch, clampf(delta * 5.0, 0.0, 1.0))
+	var engine_target: float = -24.0 + clampf(load_value, 0.0, 1.0) * 6.0 + clampf(rpm_ratio, 0.0, 1.0) * 5.0
+	var wind_target: float = -36.0 + clampf(speed_kmh / 140.0, 0.0, 1.0) * 21.0
+	var skid_target: float = -60.0 if skid < 0.05 else -34.0 + clampf(skid, 0.0, 1.0) * 24.0
+	var gravel_target: float = -60.0
+	if offroad and grounded and speed_kmh > 4.0:
+		gravel_target = -27.0 + clampf(speed_kmh / 70.0, 0.0, 1.0) * 13.0
+	var k: float = clampf(delta * 7.0, 0.0, 1.0)
+	_engine_db = lerpf(_engine_db, engine_target, k)
+	_wind_db = lerpf(_wind_db, wind_target, k)
+	_skid_db = lerpf(_skid_db, skid_target, k)
+	_gravel_db = lerpf(_gravel_db, gravel_target, k)
+	_apply_loop("engine", _engine_db, _engine_pitch)
+	_apply_loop("wind", _wind_db, 1.0)
+	_apply_loop("skid", _skid_db, 0.85)
+	_apply_loop("gravel", _gravel_db, 1.0)
+
+
+func _apply_loop(key: String, volume_db: float, pitch: float) -> void:
+	var player: AudioStreamPlayer = loop_players.get(key) as AudioStreamPlayer
+	if player == null:
+		return
+	player.volume_db = volume_db
+	player.pitch_scale = pitch
 
 
 func play_sfx(id: String, volume_db: float = 0.0, pitch: float = 1.0, bus: String = "SFX") -> void:
-	if not audio_unlocked or muted or not streams.has(id) or sfx_players.is_empty():
+	if not unlocked or Settings.muted or not streams.has(id) or sfx_players.is_empty():
 		return
-	var player: AudioStreamPlayer = sfx_players[player_cursor]
-	player_cursor = (player_cursor + 1) % sfx_players.size()
+	var player: AudioStreamPlayer = sfx_players[sfx_cursor]
+	sfx_cursor = (sfx_cursor + 1) % sfx_players.size()
 	player.stop()
-	player.stream = streams[id]
+	player.stream = streams[id] as AudioStream
 	player.bus = bus
 	player.volume_db = volume_db
-	player.pitch_scale = clampf(pitch, 0.55, 1.8)
+	player.pitch_scale = clampf(pitch, 0.55, 1.9)
 	player.play()
 
 
 func play_ui(id: String = "click") -> void:
-	play_sfx(id, -5.0, 1.0, "UI")
-
-
-func set_muted(value: bool) -> void:
-	muted = value
-	GameState.set_setting("muted", value)
-	_apply_mute()
-
-
-func toggle_mute() -> void:
-	set_muted(not muted)
-
-
-func _apply_mute() -> void:
-	for bus_index: int in range(AudioServer.get_bus_count()):
-		AudioServer.set_bus_mute(bus_index, muted)
-
-
-func _apply_bus_levels() -> void:
-	for bus_name: String in ["SFX", "UI", "Ambient"]:
-		var bus_index: int = AudioServer.get_bus_index(bus_name)
-		if bus_index < 0:
-			continue
-		var setting_id: String = "ambient_volume" if bus_name == "Ambient" else (bus_name.to_lower() + "_volume")
-		AudioServer.set_bus_volume_db(bus_index, float(GameState.get_setting(setting_id)))
+	play_sfx(id, -6.0, 1.0, "UI")
 
 
 func _apply_settings() -> void:
-	_apply_mute()
-	_apply_bus_levels()
-
-
-func _on_settings_changed() -> void:
-	muted = bool(GameState.get_setting("muted"))
-	_apply_settings()
-
-
-func set_paused(value: bool, focus_pause: bool = false) -> void:
-	# Only focus loss opts into input-driven audio resume. A manual pause must
-	# remain silent until the player explicitly resumes the game.
-	paused_for_focus = value and focus_pause
-	for player: AudioStreamPlayer in sfx_players:
-		player.stream_paused = value
-	if ambient_player != null:
-		ambient_player.stream_paused = value
-
-
-func resume_audio() -> void:
-	set_paused(false)
-	if audio_unlocked and ambient_player.stream != null and not ambient_player.playing:
-		ambient_player.play()
-
-
-func stop_all() -> void:
-	for player: AudioStreamPlayer in sfx_players:
-		player.stop()
-	if ambient_player != null:
-		ambient_player.stop()
-
-
-func _exit_tree() -> void:
-	stop_all()
+	var master: int = AudioServer.get_bus_index("Master")
+	if master >= 0:
+		AudioServer.set_bus_mute(master, Settings.muted)
+		AudioServer.set_bus_volume_db(master, linear_to_db(maxf(Settings.volume, 0.001)))
