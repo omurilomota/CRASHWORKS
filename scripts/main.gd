@@ -28,6 +28,9 @@ var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 func _ready() -> void:
 	_rng.seed = 20261229
 	_setup_input_actions()
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	for node: Node in [$World, $Car, $CameraRig, $FX, $Weather]:
+		node.process_mode = Node.PROCESS_MODE_PAUSABLE
 	$UI.process_mode = Node.PROCESS_MODE_ALWAYS
 	car.surface_provider = Callable(world, "surface_for")
 	car.collided.connect(_on_car_collided)

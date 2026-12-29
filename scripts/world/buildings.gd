@@ -54,6 +54,7 @@ var _spots: Array[Dictionary] = []
 var _reserved: Array[Dictionary] = []
 var _chapel: Dictionary = {}
 var _plaza: Dictionary = {}
+var glass_panes: Array[Dictionary] = []
 var colliders: StaticBody3D
 var blades: Node3D
 var pad_center: Vector2 = DriveWorld.PAD_CENTER
@@ -154,6 +155,7 @@ func build(p_world: DriveWorld) -> void:
 	rng.seed = 77123
 	if _spots.is_empty():
 		prepare(p_world)
+	glass_panes.clear()
 	material = MeshMerge.vertex_color_material(0.82)
 	_materials.clear()
 	_tools.clear()
@@ -455,6 +457,7 @@ func _hip_roof(basis: Basis, origin: Vector3, top_y: float, w: float, d: float, 
 func _window_front(basis: Basis, origin: Vector3, cx: float, cy: float, wall_z: float, wid: float, hei: float, shutter: Variant) -> void:
 	_put("plain", Vector3(wid + 0.24, hei + 0.24, 0.12), basis, origin, Vector3(cx, cy, wall_z + 0.02), TRIM)
 	_put("plain", Vector3(wid, hei, 0.15), basis, origin, Vector3(cx, cy, wall_z + 0.03), GLASS)
+	_record_pane(basis, origin + basis * Vector3(cx, cy, wall_z + 0.11), basis.x * wid * 0.44, basis.y * hei * 0.44)
 	_put("plain", Vector3(0.06, hei + 0.04, 0.18), basis, origin, Vector3(cx, cy, wall_z + 0.04), TRIM)
 	_put("plain", Vector3(wid + 0.04, 0.06, 0.18), basis, origin, Vector3(cx, cy, wall_z + 0.04), TRIM)
 	_put("stone", Vector3(wid + 0.46, 0.09, 0.30), basis, origin, Vector3(cx, cy - hei * 0.5 - 0.17, wall_z + 0.11), STONE_LIGHT)
@@ -471,6 +474,7 @@ func _window_back(basis: Basis, origin: Vector3, cx: float, cy: float, d: float,
 	var wall_z: float = -d * 0.5
 	_put("plain", Vector3(wid + 0.22, hei + 0.22, 0.12), basis, origin, Vector3(cx, cy, wall_z - 0.02), TRIM)
 	_put("plain", Vector3(wid, hei, 0.15), basis, origin, Vector3(cx, cy, wall_z - 0.03), GLASS)
+	_record_pane(basis, origin + basis * Vector3(cx, cy, wall_z - 0.11), basis.x * wid * 0.44, basis.y * hei * 0.44)
 	_put("plain", Vector3(0.06, hei + 0.04, 0.18), basis, origin, Vector3(cx, cy, wall_z - 0.04), TRIM)
 	_put("plain", Vector3(wid + 0.04, 0.06, 0.18), basis, origin, Vector3(cx, cy, wall_z - 0.04), TRIM)
 	_put("stone", Vector3(wid + 0.44, 0.09, 0.28), basis, origin, Vector3(cx, cy - hei * 0.5 - 0.16, wall_z - 0.10), STONE_LIGHT)
@@ -480,9 +484,14 @@ func _window_side(basis: Basis, origin: Vector3, w: float, side: float, z_local:
 	var wall_x: float = side * w * 0.5
 	_put("plain", Vector3(0.12, hei + 0.24, wid + 0.24), basis, origin, Vector3(wall_x + side * 0.02, cy, z_local), TRIM)
 	_put("plain", Vector3(0.15, hei, wid), basis, origin, Vector3(wall_x + side * 0.03, cy, z_local), GLASS)
+	_record_pane(basis, origin + basis * Vector3(wall_x + side * 0.11, cy, z_local), basis.z * wid * 0.44, basis.y * hei * 0.44)
 	_put("plain", Vector3(0.18, hei + 0.04, 0.06), basis, origin, Vector3(wall_x + side * 0.04, cy, z_local), TRIM)
 	_put("plain", Vector3(0.18, 0.06, wid + 0.04), basis, origin, Vector3(wall_x + side * 0.04, cy, z_local), TRIM)
 	_put("stone", Vector3(0.30, 0.09, wid + 0.46), basis, origin, Vector3(wall_x + side * 0.11, cy - hei * 0.5 - 0.17, z_local), STONE_LIGHT)
+
+
+func _record_pane(basis: Basis, center: Vector3, half_u: Vector3, half_v: Vector3) -> void:
+	glass_panes.append({"center": center, "u": half_u, "v": half_v})
 
 
 func _door(basis: Basis, origin: Vector3, floor_y: float, cx: float, wall_z: float, color: Color) -> void:

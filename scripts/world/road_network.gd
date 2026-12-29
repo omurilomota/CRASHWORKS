@@ -72,6 +72,7 @@ var roads: Array[Dictionary] = []
 var sample_pos: Array[Vector3] = []
 var sample_right: Array[Vector3] = []
 var sample_road: PackedInt32Array = PackedInt32Array()
+var sample_local: PackedInt32Array = PackedInt32Array()
 var sample_half: PackedFloat32Array = PackedFloat32Array()
 var _grid: Dictionary = {}
 var _grid_rect: Rect2 = Rect2()
@@ -268,6 +269,7 @@ func _build_grid() -> void:
 	sample_pos.clear()
 	sample_right.clear()
 	sample_road = PackedInt32Array()
+	sample_local = PackedInt32Array()
 	sample_half = PackedFloat32Array()
 	for r_index: int in range(roads.size()):
 		var road: Dictionary = roads[r_index]
@@ -279,6 +281,7 @@ func _build_grid() -> void:
 			sample_pos.append(centers[i])
 			sample_right.append(rights[i])
 			sample_road.append(r_index)
+			sample_local.append(i)
 			sample_half.append(half)
 			var cell: Vector2i = Vector2i(floori(centers[i].x / GRID_CELL), floori(centers[i].z / GRID_CELL))
 			if not _grid.has(cell):
@@ -330,8 +333,9 @@ func nearest_transform(x: float, z: float, lift: float = 0.62) -> Transform3D:
 	var centers: Array[Vector3] = road["centers"]
 	var closed: bool = bool(road["closed"])
 	var n: int = centers.size()
-	var prev: Vector3 = centers[posmod(index - 1, n)] if closed else centers[maxi(index - 1, 0)]
-	var next: Vector3 = centers[posmod(index + 1, n)] if closed else centers[mini(index + 1, n - 1)]
+	var local: int = clampi(sample_local[index], 0, n - 1) if index < sample_local.size() else 0
+	var prev: Vector3 = centers[posmod(local - 1, n)] if closed else centers[maxi(local - 1, 0)]
+	var next: Vector3 = centers[posmod(local + 1, n)] if closed else centers[mini(local + 1, n - 1)]
 	var tangent: Vector3 = next - prev
 	tangent.y = 0.0
 	if tangent.length_squared() < 0.0001:

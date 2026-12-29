@@ -123,8 +123,8 @@ func _update_chase(delta: float, mode: Dictionary, speed: float, speed_kmh: floa
 		if not hit.is_empty():
 			var hit_pos: Vector3 = hit["position"] as Vector3
 			var dist: float = pivot.distance_to(hit_pos)
-			var min_distance: float = maxf(3.3, float(mode["distance"]) * 0.45)
-			var keep: float = clampf(dist - 0.45, min_distance, float(mode["distance"]) + speed_extra)
+			var allowed: float = maxf(dist - 0.45, 0.9)
+			var keep: float = minf(allowed, float(mode["distance"]) + speed_extra)
 			desired = pivot + (desired - pivot).normalized() * keep
 			desired.y = maxf(desired.y, pivot.y - 0.4)
 	# Smooth position and look point with a speed-aware response.

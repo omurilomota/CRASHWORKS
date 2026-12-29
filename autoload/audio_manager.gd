@@ -80,7 +80,7 @@ func _load_stream(key: String, path: String, looping: bool) -> void:
 	if looping:
 		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		wav.loop_begin = 0
-		wav.loop_end = int(wav.data.size() / 2)
+		wav.loop_end = maxi(1, roundi(wav.get_length() * float(wav.mix_rate)))
 	streams[key] = wav
 
 

@@ -24,17 +24,6 @@ const ALIASES: Dictionary = {
 	"noite": "night",
 }
 
-# Mirrors the six village house specs in buildings.gd (fraction, offset, w, h, d)
-# so the emissive window panes line up without touching the house mesh.
-const VILLAGE_SPECS: Array = [
-	[0.032, 15.0, 7.4, 3.2, 6.0],
-	[0.072, -16.0, 6.4, 2.9, 5.6],
-	[0.112, 15.5, 8.2, 3.4, 6.4],
-	[0.865, 16.0, 6.8, 3.0, 5.8],
-	[0.905, -15.5, 7.6, 3.2, 6.2],
-	[0.945, 15.5, 6.2, 2.8, 5.4],
-]
-
 const DEFAULTS: Dictionary = {
 	"sky_top": Color("3f79b8"),
 	"sky_horizon": Color("ecd9c0"),
@@ -230,7 +219,6 @@ func setup(p_world: DriveWorld, p_sun: DirectionalLight3D, p_environment: Enviro
 	sun = p_sun
 	environment = p_environment
 	sky_material = p_sky
-	_build_window_glow()
 	grade = DriveColorGrade.new()
 	grade.name = "ColorGrade"
 	add_child(grade)
@@ -372,6 +360,8 @@ func _apply() -> void:
 
 
 func _apply_window_glow(level: float) -> void:
+	if window_glow_node == null and world != null and world.buildings != null:
+		_build_window_glow()
 	if window_glow_material == null or window_glow_node == null:
 		return
 	var clamped: float = clampf(level, 0.0, 1.0)
@@ -409,29 +399,11 @@ func _bind_clouds() -> void:
 func _build_window_glow() -> void:
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for spec: Array in VILLAGE_SPECS:
-		var fraction: float = float(spec[0])
-		var offset: float = float(spec[1])
-		var w: float = float(spec[2])
-		var h: float = float(spec[3])
-		var d: float = float(spec[4])
-		var sample: Dictionary = world.network.sample_at(0, fraction)
-		var road_pos: Vector3 = sample["pos"] as Vector3
-		var right: Vector3 = sample["right"] as Vector3
-		var spot: Vector3 = road_pos + right * offset
-		var ground: Vector3 = Vector3(spot.x, world.terrain_height(spot.x, spot.z), spot.z)
-		var face_dir: Vector3 = -right * signf(offset)
-		var yaw: float = atan2(face_dir.x, face_dir.z)
-		var basis: Basis = Basis(Vector3.UP, yaw)
-		var front_z: float = d * 0.5 + 0.105
-		for side: float in [-1.0, 1.0]:
-			var wx: float = side * w * 0.31
-			var wy: float = 0.45 + h * 0.6
-			_pane(st, basis, ground, Vector3(wx - 0.43, wy - 0.43, front_z), Vector3(0.86, 0.0, 0.0), Vector3(0.0, 0.86, 0.0), basis * Vector3(0.0, 0.0, 1.0))
-			var sx: float = side * (w * 0.5 + 0.095)
-			var sz: float = side * d * 0.18
-			var sy: float = 0.45 + h * 0.58
-			_pane(st, basis, ground, Vector3(sx, sy - 0.46, sz - 0.46), Vector3(0.0, 0.0, 0.92), Vector3(0.0, 0.92, 0.0), basis * Vector3(side, 0.0, 0.0))
+	var panes: Array[Dictionary] = []
+	if world != null and world.buildings != null:
+		panes = world.buildings.glass_panes
+	for pane: Dictionary in panes:
+		_glow_quad(st, pane["center"] as Vector3, pane["u"] as Vector3, pane["v"] as Vector3)
 	var mesh: ArrayMesh = st.commit()
 	window_glow_material = StandardMaterial3D.new()
 	window_glow_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -448,19 +420,13 @@ func _build_window_glow() -> void:
 	add_child(window_glow_node)
 
 
-func _pane(st: SurfaceTool, basis: Basis, origin: Vector3, corner: Vector3, edge_a: Vector3, edge_b: Vector3, hint: Vector3) -> void:
-	var a: Vector3 = origin + basis * corner
-	var b: Vector3 = origin + basis * (corner + edge_a)
-	var c: Vector3 = origin + basis * (corner + edge_a + edge_b)
-	var d: Vector3 = origin + basis * (corner + edge_b)
-	var normal: Vector3 = (b - a).cross(c - a)
-	var points: Array[Vector3] = []
-	if normal.dot(hint) > 0.0:
-		points.assign([a, c, b, a, d, c])
-	else:
-		points.assign([a, b, c, a, c, d])
-	var facing: Vector3 = hint.normalized()
-	for point: Vector3 in points:
+func _glow_quad(st: SurfaceTool, center: Vector3, half_u: Vector3, half_v: Vector3) -> void:
+	var a: Vector3 = center - half_u - half_v
+	var b: Vector3 = center + half_u - half_v
+	var c: Vector3 = center + half_u + half_v
+	var d: Vector3 = center - half_u + half_v
+	var facing: Vector3 = half_u.cross(half_v).normalized()
+	for point: Vector3 in [a, b, c, a, c, d]:
 		st.set_normal(facing)
 		st.set_color(Color.WHITE)
 		st.add_vertex(point)
