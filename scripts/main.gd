@@ -11,6 +11,7 @@ const StartScript = preload("res://scripts/ui/start_menu.gd")
 @onready var camera_rig: ChaseCamera = $CameraRig
 @onready var fx: DriveFX = $FX
 @onready var weather: DriveWeather = $Weather
+@onready var damage: DriveDamage = $Damage
 @onready var hud: HudScript = $UI/HUD
 @onready var pause_menu: PauseScript = $UI/PauseMenu
 @onready var start_menu: StartScript = $UI/StartMenu
@@ -31,13 +32,16 @@ func _ready() -> void:
 	_rng.seed = 20261229
 	_setup_input_actions()
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	for node: Node in [$World, $Car, $CameraRig, $FX, $Weather]:
+	for node: Node in [$World, $Car, $CameraRig, $FX, $Weather, $Damage]:
 		node.process_mode = Node.PROCESS_MODE_PAUSABLE
 	$UI.process_mode = Node.PROCESS_MODE_ALWAYS
 	car.surface_provider = Callable(world, "surface_for")
 	car.collided.connect(_on_car_collided)
 	car.set_body_style_id(_car_style_id())
 	car.reset_to(world.spawn_transform())
+	damage.health_changed.connect(_on_damage_changed)
+	damage.part_broken.connect(_on_part_broken)
+	damage.setup(car)
 	traffic = DriveTraffic.new()
 	traffic.name = "Traffic"
 	add_child(traffic)
@@ -139,6 +143,7 @@ func _process(delta: float) -> void:
 		delta
 	)
 	hud.set_speed(car.speed_kmh())
+	hud.set_damage(damage.health)
 	_update_puddle_sound()
 
 
@@ -257,6 +262,7 @@ func _on_start_requested(region: String, weather_preset: String, atmosphere_prof
 	if car_style != "":
 		Settings.set_car_style(car_style)
 		car.set_body_style_id(car_style)
+		damage.repair()
 	AudioManager.play_ui()
 	if region != world.region_id:
 		if get_tree().current_scene == self:
@@ -324,17 +330,20 @@ func _on_pause_restore() -> void:
 
 
 func reset_to_road() -> void:
+	var was_damaged: bool = damage.damage_ratio() > 0.0
 	var target: Transform3D = world.reset_transform(car.global_position)
 	car.reset_to(target)
+	damage.repair()
 	if traffic != null:
 		traffic.reset()
 	camera_rig.snap()
-	hud.show_toast(L10n.t("toast_reset"))
+	hud.show_toast(L10n.t("toast_repaired") if was_damaged else L10n.t("toast_reset"))
 	AudioManager.play_ui()
 
 
 func restart_at_start() -> void:
 	car.reset_to(world.spawn_transform())
+	damage.repair()
 	if traffic != null:
 		traffic.reset()
 	camera_rig.snap()
@@ -342,9 +351,20 @@ func restart_at_start() -> void:
 	hud.show_toast(L10n.t("toast_restart"))
 
 
+func _on_damage_changed(health: float) -> void:
+	hud.set_damage(health)
+
+
+func _on_part_broken(part_id: String) -> void:
+	var part_name: String = L10n.t("part_%s" % part_id)
+	hud.show_toast(L10n.t("toast_part_lost") % part_name)
+	AudioManager.play_sfx("metal", -8.0, _rng.randf_range(0.85, 1.1))
+
+
 func _on_car_collided(strength: float, world_position: Vector3, kind: String) -> void:
 	if strength < 140.0:
 		return
+	damage.apply_hit(strength, world_position, kind)
 	var amount: float = clampf(strength / 4200.0, 0.07, 0.55)
 	camera_rig.add_trauma(amount * 1.3)
 	fx.burst(world_position + Vector3(0.0, 0.25, 0.0))

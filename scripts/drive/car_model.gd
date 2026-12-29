@@ -35,6 +35,20 @@ enum BodyStyle { COUPE, PICKUP, HATCH, VAN }
 const STYLES: Array[String] = ["coupe", "pickup", "hatch", "van"]
 const STYLE_LABELS: Array[String] = ["Coupe", "Pickup", "Hatch", "Van"]
 
+## Body batches; the detachable pieces share them, so dropping a part never
+## adds draw surfaces: the Body mesh is simply rebuilt without it.
+const BODY_BATCHES: Array[String] = ["paint", "accent", "trim", "chrome", "plate", "amber", "dark_glass"]
+## Pieces that can fall off, with the mass of the debris they become.
+const PART_MASS: Dictionary = {
+	"mirror_left": 1.4,
+	"mirror_right": 1.4,
+	"roof_item": 3.2,
+	"bumper_front": 5.2,
+	"exhaust": 3.0,
+	"bumper_rear": 5.2,
+}
+const PART_IDS: Array[String] = ["mirror_left", "mirror_right", "roof_item", "bumper_front", "exhaust", "bumper_rear"]
+
 @export var paint_color: Color = Color("e0653f")
 @export var roof_color: Color = Color("f2e5cb")
 @export_enum("Coupe", "Pickup", "Hatch", "Van") var body_style: int = BodyStyle.COUPE
@@ -49,6 +63,7 @@ var _mats: Dictionary = {}
 var _headlight_material: StandardMaterial3D
 var _taillight_material: StandardMaterial3D
 var _built: bool = false
+var _detached: Dictionary = {}
 
 
 func _ready() -> void:
@@ -70,7 +85,7 @@ func build() -> void:
 			_build_van(b)
 		_:
 			_build_coupe(b)
-	b.instance(self, "Body", ["paint", "accent", "trim", "chrome", "plate", "amber", "dark_glass"])
+	b.instance(self, "Body", BODY_BATCHES)
 	b.instance(self, "Glass", ["glass"])
 	b.instance(self, "Interior", ["interior", "seat", "interior_chrome", "interior_plate"])
 	_build_wheels()
@@ -116,6 +131,71 @@ func rebuild() -> void:
 	_built = false
 	if is_inside_tree():
 		build()
+
+
+## Removes one detachable piece from the body and returns the debris recipe:
+## world transform, mesh centred on its own bounds, box size and mass.
+## Unknown or already detached ids return an empty dictionary.
+func detach_part(id: String) -> Dictionary:
+	if not _built or not PART_IDS.has(id) or _detached.has(id):
+		return {}
+	_detached[id] = true
+	_rebuild_body()
+	var probe: Builder = Builder.new()
+	_build_part_geometry(probe, id, Vector3.ZERO)
+	var center: Vector3 = probe.commit(BODY_BATCHES).get_aabb().get_center()
+	var debris_builder: Builder = Builder.new()
+	_build_part_geometry(debris_builder, id, -center)
+	var mesh: ArrayMesh = debris_builder.commit(BODY_BATCHES)
+	var bounds: AABB = mesh.get_aabb()
+	return {
+		"id": id,
+		"mesh": mesh,
+		"transform": global_transform * Transform3D(Basis.IDENTITY, center),
+		"size": Vector3(maxf(bounds.size.x, 0.12), maxf(bounds.size.y, 0.12), maxf(bounds.size.z, 0.12)),
+		"mass": float(PART_MASS.get(id, 3.0)),
+	}
+
+
+## Puts every detached piece back on the body.
+func restore_parts() -> void:
+	if _detached.is_empty():
+		return
+	_detached.clear()
+	_rebuild_body()
+
+
+func is_part_detached(id: String) -> bool:
+	return _detached.has(id)
+
+
+func detached_parts() -> Array[String]:
+	var broken: Array[String] = []
+	for id: String in PART_IDS:
+		if _detached.has(id):
+			broken.append(id)
+	return broken
+
+
+func _rebuild_body() -> void:
+	if not _built:
+		return
+	var previous: Node = get_node_or_null("Body")
+	if previous != null:
+		remove_child(previous)
+		previous.free()
+	var b: Builder = Builder.new()
+	match body_style:
+		BodyStyle.PICKUP:
+			_build_pickup(b)
+		BodyStyle.HATCH:
+			_build_hatch(b)
+		BodyStyle.VAN:
+			_build_van(b)
+		_:
+			_build_coupe(b)
+	var body: MeshInstance3D = b.instance(self, "Body", BODY_BATCHES)
+	move_child(body, 0)
 
 
 func set_lights(enabled: bool) -> void:
@@ -294,6 +374,148 @@ func _plate(b: Builder, center: Vector3, facing: float) -> void:
 	b.box("trim", trim, Vector3(0.06, 0.052, 0.006), Vector3(center.x + 0.155, center.y, dash_z), Vector3.ZERO, 0.002)
 
 
+# --- Detachable parts ------------------------------------------------------
+
+func _part(b: Builder, id: String) -> void:
+	if not _detached.has(id):
+		_build_part_geometry(b, id, Vector3.ZERO)
+
+
+## Builds one detachable piece around `o`: the body uses the model origin,
+## the debris mesh is shifted so its bounds centre sits on the rigid body.
+func _build_part_geometry(b: Builder, id: String, o: Vector3) -> void:
+	match id:
+		"mirror_left":
+			_build_mirror(b, -1.0, o)
+		"mirror_right":
+			_build_mirror(b, 1.0, o)
+		"roof_item":
+			_build_roof_item(b, o)
+		"bumper_front":
+			_build_bumper(b, -1.0, o)
+		"bumper_rear":
+			_build_bumper(b, 1.0, o)
+		"exhaust":
+			_build_exhaust(b, o)
+
+
+func _build_mirror(b: Builder, side: float, o: Vector3) -> void:
+	var paint: Material = _mat("paint")
+	var trim: Material = _mat("trim")
+	var chrome: Material = _mat("chrome")
+	match body_style:
+		BodyStyle.PICKUP:
+			b.box("trim", trim, Vector3(0.10, 0.03, 0.07), Vector3(side * 0.86, 0.445, -0.60) + o, Vector3.ZERO, 0.01)
+			b.box("trim", trim, Vector3(0.11, 0.15, 0.075), Vector3(side * 0.955, 0.49, -0.585) + o, Vector3.ZERO, 0.03)
+			b.box("chrome", chrome, Vector3(0.088, 0.12, 0.012), Vector3(side * 0.955, 0.49, -0.545) + o, Vector3.ZERO, 0.004)
+		BodyStyle.VAN:
+			b.box("trim", trim, Vector3(0.10, 0.03, 0.07), Vector3(side * 0.86, 0.445, -0.78) + o, Vector3.ZERO, 0.01)
+			b.box("trim", trim, Vector3(0.11, 0.17, 0.075), Vector3(side * 0.955, 0.50, -0.765) + o, Vector3.ZERO, 0.03)
+			b.box("chrome", chrome, Vector3(0.088, 0.13, 0.012), Vector3(side * 0.955, 0.50, -0.725) + o, Vector3.ZERO, 0.004)
+		BodyStyle.HATCH:
+			b.box("trim", trim, Vector3(0.10, 0.03, 0.06), Vector3(side * 0.855, 0.335, -0.70) + o, Vector3.ZERO, 0.01)
+			b.box("paint", paint, Vector3(0.135, 0.09, 0.075), Vector3(side * 0.935, 0.38, -0.68) + o, Vector3.ZERO, 0.03)
+			b.box("chrome", chrome, Vector3(0.103, 0.06, 0.012), Vector3(side * 0.935, 0.38, -0.64) + o, Vector3.ZERO, 0.004)
+		_:
+			b.box("trim", trim, Vector3(0.10, 0.03, 0.06), Vector3(side * 0.855, 0.335, -0.70) + o, Vector3.ZERO, 0.01)
+			b.box("paint", paint, Vector3(0.14, 0.095, 0.075), Vector3(side * 0.935, 0.385, -0.68) + o, Vector3.ZERO, 0.03)
+			b.box("chrome", chrome, Vector3(0.108, 0.064, 0.012), Vector3(side * 0.935, 0.385, -0.64) + o, Vector3.ZERO, 0.004)
+
+
+func _build_roof_item(b: Builder, o: Vector3) -> void:
+	var paint: Material = _mat("paint")
+	var accent: Material = _mat("accent")
+	var trim: Material = _mat("trim")
+	match body_style:
+		BodyStyle.PICKUP:
+			for side: float in [-1.0, 1.0]:
+				b.box("accent", accent, Vector3(0.035, 0.016, 0.86), Vector3(side * 0.44, 0.928, 0.235) + o, Vector3.ZERO, 0.006)
+		BodyStyle.HATCH:
+			b.box("paint", paint, Vector3(1.20, 0.035, 0.16), Vector3(0.0, 0.878, 1.40) + o, Vector3(-10.0, 0.0, 0.0), 0.014)
+			b.box("paint", paint, Vector3(0.07, 0.075, 0.17), Vector3(0.0, 0.915, 1.18) + o, Vector3(-14.0, 0.0, 0.0), 0.024)
+		BodyStyle.VAN:
+			for side: float in [-1.0, 1.0]:
+				b.box("trim", trim, Vector3(0.045, 0.04, 1.24), Vector3(side * 0.55, 1.085, 1.15) + o, Vector3.ZERO, 0.012)
+				for post_z: float in [0.60, 1.70]:
+					b.box("trim", trim, Vector3(0.06, 0.05, 0.07), Vector3(side * 0.55, 1.065, post_z) + o, Vector3.ZERO, 0.012)
+			for i: int in range(3):
+				b.box("trim", trim, Vector3(1.14, 0.035, 0.05), Vector3(0.0, 1.10, 0.62 + float(i) * 0.53) + o, Vector3.ZERO, 0.012)
+		_:
+			b.cyl("trim", trim, 0.010, 0.54, Vector3(0.70, 0.57, 1.38) + o, Vector3(28.0, 0.0, 0.0), 6)
+			b.cyl("trim", trim, 0.028, 0.05, Vector3(0.70, 0.345, 1.25) + o, Vector3(28.0, 0.0, 0.0), 8)
+
+
+func _build_exhaust(b: Builder, o: Vector3) -> void:
+	var chrome: Material = _mat("chrome")
+	var trim: Material = _mat("trim")
+	match body_style:
+		BodyStyle.HATCH:
+			b.cyl("chrome", chrome, 0.04, 0.20, Vector3(-0.48, -0.30, 1.87) + o, Vector3(90.0, 0.0, 0.0), 14)
+			b.cyl("trim", trim, 0.03, 0.02, Vector3(-0.48, -0.30, 1.975) + o, Vector3(90.0, 0.0, 0.0), 12)
+		BodyStyle.PICKUP, BodyStyle.VAN:
+			b.cyl("chrome", chrome, 0.045, 0.22, Vector3(0.52, -0.30, 1.99) + o, Vector3(90.0, 0.0, 0.0), 14)
+			b.cyl("trim", trim, 0.033, 0.02, Vector3(0.52, -0.30, 2.108) + o, Vector3(90.0, 0.0, 0.0), 12)
+		_:
+			for side: float in [-1.0, 1.0]:
+				b.cyl("chrome", chrome, 0.045, 0.24, Vector3(side * 0.42, -0.30, 1.985) + o, Vector3(90.0, 0.0, 0.0), 14)
+				b.cyl("trim", trim, 0.033, 0.02, Vector3(side * 0.42, -0.30, 2.108) + o, Vector3(90.0, 0.0, 0.0), 12)
+
+
+## `facing` is -1 for the front bar and +1 for the rear bar.
+func _build_bumper(b: Builder, facing: float, o: Vector3) -> void:
+	var accent: Material = _mat("accent")
+	var trim: Material = _mat("trim")
+	var chrome: Material = _mat("chrome")
+	match body_style:
+		BodyStyle.PICKUP:
+			b.box("accent", accent, Vector3(1.82, 0.18, 0.18), Vector3(0.0, -0.145, facing * 1.975) + o, Vector3.ZERO, 0.05)
+			for side: float in [-1.0, 1.0]:
+				b.box("accent", accent, Vector3(0.10, 0.18, 0.26), Vector3(side * 0.86, -0.145, facing * 1.87) + o, Vector3.ZERO, 0.04)
+			b.box("trim", trim, Vector3(1.82, 0.05, 0.022), Vector3(0.0, -0.145, facing * 2.07) + o, Vector3.ZERO, 0.008)
+			b.box("trim", trim, Vector3(1.58, 0.10, 0.16), Vector3(0.0, -0.285, facing * 1.93) + o, Vector3.ZERO, 0.025)
+			if facing < 0.0:
+				b.box("chrome", chrome, Vector3(0.80, 0.03, 0.18), Vector3(0.0, -0.335, -1.90) + o, Vector3.ZERO, 0.01)
+				_plate(b, Vector3(0.0, -0.145, -2.078) + o, -1.0)
+			else:
+				b.box("trim", trim, Vector3(0.62, 0.03, 0.14), Vector3(0.0, -0.045, 1.99) + o, Vector3.ZERO, 0.012)
+				b.box("trim", trim, Vector3(0.10, 0.10, 0.16), Vector3(0.0, -0.30, 2.02) + o, Vector3.ZERO, 0.025)
+				_plate(b, Vector3(0.0, 0.45, 1.915) + o, 1.0)
+		BodyStyle.VAN:
+			b.box("accent", accent, Vector3(1.82, 0.18, 0.18), Vector3(0.0, -0.145, facing * 1.975) + o, Vector3.ZERO, 0.05)
+			for side: float in [-1.0, 1.0]:
+				b.box("accent", accent, Vector3(0.10, 0.18, 0.26), Vector3(side * 0.86, -0.145, facing * 1.87) + o, Vector3.ZERO, 0.04)
+			b.box("trim", trim, Vector3(1.82, 0.05, 0.022), Vector3(0.0, -0.145, facing * 2.07) + o, Vector3.ZERO, 0.008)
+			b.box("trim", trim, Vector3(1.58, 0.10, 0.16), Vector3(0.0, -0.285, facing * 1.93) + o, Vector3.ZERO, 0.025)
+			if facing < 0.0:
+				_plate(b, Vector3(0.0, -0.145, -2.078) + o, -1.0)
+			else:
+				_plate(b, Vector3(0.0, 0.20, 1.94) + o, 1.0)
+		BodyStyle.HATCH:
+			if facing < 0.0:
+				b.box("accent", accent, Vector3(1.78, 0.17, 0.16), Vector3(0.0, -0.15, -1.97) + o, Vector3.ZERO, 0.05)
+				for side: float in [-1.0, 1.0]:
+					b.box("accent", accent, Vector3(0.10, 0.17, 0.24), Vector3(side * 0.855, -0.15, -1.87) + o, Vector3.ZERO, 0.04)
+				b.box("trim", trim, Vector3(1.78, 0.05, 0.022), Vector3(0.0, -0.15, -2.055) + o, Vector3.ZERO, 0.008)
+				b.box("trim", trim, Vector3(1.56, 0.09, 0.14), Vector3(0.0, -0.275, -1.91) + o, Vector3.ZERO, 0.025)
+				_plate(b, Vector3(0.0, -0.15, -2.062) + o, -1.0)
+			else:
+				b.box("accent", accent, Vector3(1.78, 0.17, 0.16), Vector3(0.0, -0.15, 1.88) + o, Vector3.ZERO, 0.05)
+				for side: float in [-1.0, 1.0]:
+					b.box("accent", accent, Vector3(0.10, 0.17, 0.24), Vector3(side * 0.855, -0.15, 1.78) + o, Vector3.ZERO, 0.04)
+				b.box("trim", trim, Vector3(1.78, 0.05, 0.022), Vector3(0.0, -0.15, 1.965) + o, Vector3.ZERO, 0.008)
+				b.box("trim", trim, Vector3(1.56, 0.09, 0.14), Vector3(0.0, -0.275, 1.80) + o, Vector3.ZERO, 0.025)
+		_:
+			b.box("accent", accent, Vector3(1.78, 0.17, 0.16), Vector3(0.0, -0.15, facing * 1.97) + o, Vector3.ZERO, 0.05)
+			for side: float in [-1.0, 1.0]:
+				b.box("accent", accent, Vector3(0.10, 0.17, 0.24), Vector3(side * 0.855, -0.15, facing * 1.87) + o, Vector3.ZERO, 0.04)
+			b.box("trim", trim, Vector3(1.78, 0.05, 0.022), Vector3(0.0, -0.15, facing * 2.055) + o, Vector3.ZERO, 0.008)
+			b.box("trim", trim, Vector3(1.56, 0.09, 0.14), Vector3(0.0, -0.275, facing * 1.91) + o, Vector3.ZERO, 0.025)
+			if facing < 0.0:
+				_plate(b, Vector3(0.0, -0.15, -2.062) + o, -1.0)
+			else:
+				_plate(b, Vector3(0.0, 0.19, 1.945) + o, 1.0)
+
+
 # --- Coupe -----------------------------------------------------------------
 
 func _build_coupe(b: Builder) -> void:
@@ -349,26 +571,16 @@ func _build_coupe(b: Builder) -> void:
 	for side: float in [-1.0, 1.0]:
 		b.cyl("chrome", chrome, 0.128, 0.03, Vector3(side * 0.565, 0.195, -1.945), Vector3(90.0, 0.0, 0.0), 20)
 		b.box("amber", _mat("amber"), Vector3(0.10, 0.05, 0.03), Vector3(side * 0.745, 0.20, -1.94), Vector3.ZERO, 0.012)
-	b.box("accent", accent, Vector3(1.78, 0.17, 0.16), Vector3(0.0, -0.15, -1.97), Vector3.ZERO, 0.05)
-	for side: float in [-1.0, 1.0]:
-		b.box("accent", accent, Vector3(0.10, 0.17, 0.24), Vector3(side * 0.855, -0.15, -1.87), Vector3.ZERO, 0.04)
-	b.box("trim", trim, Vector3(1.78, 0.05, 0.022), Vector3(0.0, -0.15, -2.055), Vector3.ZERO, 0.008)
-	b.box("trim", trim, Vector3(1.56, 0.09, 0.14), Vector3(0.0, -0.275, -1.91), Vector3.ZERO, 0.025)
-	_plate(b, Vector3(0.0, -0.15, -2.062), -1.0)
+	_part(b, "bumper_front")
 
 	# Rear fascia: lamp frames, plate, bumper, dual exhaust.
 	for side: float in [-1.0, 1.0]:
 		b.box("trim", trim, Vector3(0.44, 0.15, 0.03), Vector3(side * 0.50, 0.195, 1.943), Vector3.ZERO, 0.014)
 		b.box("chrome", chrome, Vector3(0.40, 0.016, 0.02), Vector3(side * 0.50, 0.195, 1.98), Vector3.ZERO, 0.004)
 		b.box("plate", _mat("plate"), Vector3(0.06, 0.06, 0.022), Vector3(side * 0.335, 0.165, 1.972), Vector3.ZERO, 0.008)
-		b.cyl("chrome", chrome, 0.045, 0.24, Vector3(side * 0.42, -0.30, 1.985), Vector3(90.0, 0.0, 0.0), 14)
-		b.cyl("trim", trim, 0.033, 0.02, Vector3(side * 0.42, -0.30, 2.108), Vector3(90.0, 0.0, 0.0), 12)
 	b.box("chrome", chrome, Vector3(1.20, 0.02, 0.02), Vector3(0.0, 0.285, 1.938), Vector3.ZERO, 0.006)
-	b.box("accent", accent, Vector3(1.78, 0.17, 0.16), Vector3(0.0, -0.15, 1.97), Vector3.ZERO, 0.05)
-	for side: float in [-1.0, 1.0]:
-		b.box("accent", accent, Vector3(0.10, 0.17, 0.24), Vector3(side * 0.855, -0.15, 1.87), Vector3.ZERO, 0.04)
-	b.box("trim", trim, Vector3(1.78, 0.05, 0.022), Vector3(0.0, -0.15, 2.055), Vector3.ZERO, 0.008)
-	b.box("trim", trim, Vector3(1.56, 0.09, 0.14), Vector3(0.0, -0.275, 1.91), Vector3.ZERO, 0.025)
+	_part(b, "bumper_rear")
+	_part(b, "exhaust")
 	_plate(b, Vector3(0.0, 0.19, 1.945), 1.0)
 
 	# Mirrors, handles, seams, fuel cap and antenna.
@@ -376,12 +588,9 @@ func _build_coupe(b: Builder) -> void:
 		_side_seam(b, side, -0.885, -0.13, 0.33, belt)
 		_side_seam(b, side, 0.385, -0.13, 0.33, belt)
 		b.box("chrome", chrome, Vector3(0.035, 0.038, 0.16), Vector3(side * 0.858, 0.27, 0.22), Vector3.ZERO, 0.012)
-		b.box("trim", trim, Vector3(0.10, 0.03, 0.06), Vector3(side * 0.855, 0.335, -0.70), Vector3.ZERO, 0.01)
-		b.box("paint", paint, Vector3(0.14, 0.095, 0.075), Vector3(side * 0.935, 0.385, -0.68), Vector3.ZERO, 0.03)
-		b.box("chrome", chrome, Vector3(0.108, 0.064, 0.012), Vector3(side * 0.935, 0.385, -0.64), Vector3.ZERO, 0.004)
+		_part(b, "mirror_left" if side < 0.0 else "mirror_right")
 	b.cyl("chrome", chrome, 0.062, 0.018, Vector3(-0.847, 0.215, 1.60), Vector3(0.0, 0.0, 90.0), 16)
-	b.cyl("trim", trim, 0.010, 0.54, Vector3(0.70, 0.57, 1.38), Vector3(28.0, 0.0, 0.0), 6)
-	b.cyl("trim", trim, 0.028, 0.05, Vector3(0.70, 0.345, 1.25), Vector3(28.0, 0.0, 0.0), 8)
+	_part(b, "roof_item")
 
 	_build_coupe_interior(b)
 
@@ -468,8 +677,7 @@ func _build_hatch(b: Builder) -> void:
 	b.box("accent", accent, Vector3(1.24, 0.075, 1.76), Vector3(0.0, 0.845, 0.565), Vector3.ZERO, 0.035)
 	for side: float in [-1.0, 1.0]:
 		b.box("trim", trim, Vector3(0.035, 0.022, 1.30), Vector3(side * 0.50, 0.892, 0.52), Vector3.ZERO, 0.008)
-	b.box("paint", paint, Vector3(1.20, 0.035, 0.16), Vector3(0.0, 0.878, 1.40), Vector3(-10.0, 0.0, 0.0), 0.014)
-	b.box("paint", paint, Vector3(0.07, 0.075, 0.17), Vector3(0.0, 0.915, 1.18), Vector3(-14.0, 0.0, 0.0), 0.024)
+	_part(b, "roof_item")
 
 	# Front fascia: compact grille, round bezels, indicators, bumper, plate.
 	b.box("chrome", chrome, Vector3(0.80, 0.17, 0.04), Vector3(0.0, 0.20, -1.94), Vector3.ZERO, 0.02)
@@ -479,23 +687,13 @@ func _build_hatch(b: Builder) -> void:
 	for side: float in [-1.0, 1.0]:
 		b.cyl("chrome", chrome, 0.118, 0.03, Vector3(side * 0.57, 0.20, -1.945), Vector3(90.0, 0.0, 0.0), 20)
 		b.box("amber", _mat("amber"), Vector3(0.09, 0.05, 0.03), Vector3(side * 0.74, 0.20, -1.94), Vector3.ZERO, 0.012)
-	b.box("accent", accent, Vector3(1.78, 0.17, 0.16), Vector3(0.0, -0.15, -1.97), Vector3.ZERO, 0.05)
-	for side: float in [-1.0, 1.0]:
-		b.box("accent", accent, Vector3(0.10, 0.17, 0.24), Vector3(side * 0.855, -0.15, -1.87), Vector3.ZERO, 0.04)
-	b.box("trim", trim, Vector3(1.78, 0.05, 0.022), Vector3(0.0, -0.15, -2.055), Vector3.ZERO, 0.008)
-	b.box("trim", trim, Vector3(1.56, 0.09, 0.14), Vector3(0.0, -0.275, -1.91), Vector3.ZERO, 0.025)
-	_plate(b, Vector3(0.0, -0.15, -2.062), -1.0)
+	_part(b, "bumper_front")
 
 	# Rear: tight bumper, single exhaust, plate tucked under the tailgate.
 	for side: float in [-1.0, 1.0]:
 		b.box("trim", trim, Vector3(0.22, 0.32, 0.05), Vector3(side * 0.66, 0.40, 1.80), Vector3(-13.0, 0.0, 0.0), 0.02)
-	b.box("accent", accent, Vector3(1.78, 0.17, 0.16), Vector3(0.0, -0.15, 1.88), Vector3.ZERO, 0.05)
-	for side: float in [-1.0, 1.0]:
-		b.box("accent", accent, Vector3(0.10, 0.17, 0.24), Vector3(side * 0.855, -0.15, 1.78), Vector3.ZERO, 0.04)
-	b.box("trim", trim, Vector3(1.78, 0.05, 0.022), Vector3(0.0, -0.15, 1.965), Vector3.ZERO, 0.008)
-	b.box("trim", trim, Vector3(1.56, 0.09, 0.14), Vector3(0.0, -0.275, 1.80), Vector3.ZERO, 0.025)
-	b.cyl("chrome", chrome, 0.04, 0.20, Vector3(-0.48, -0.30, 1.87), Vector3(90.0, 0.0, 0.0), 14)
-	b.cyl("trim", trim, 0.03, 0.02, Vector3(-0.48, -0.30, 1.975), Vector3(90.0, 0.0, 0.0), 12)
+	_part(b, "bumper_rear")
+	_part(b, "exhaust")
 	_plate(b, Vector3(0.0, 0.20, 1.945), 1.0)
 
 	# Five-door seams, handles, mirrors and fuel cap.
@@ -505,9 +703,7 @@ func _build_hatch(b: Builder) -> void:
 		_side_seam(b, side, 0.915, -0.13, 0.33, belt)
 		b.box("chrome", chrome, Vector3(0.035, 0.038, 0.15), Vector3(side * 0.858, 0.26, 0.02), Vector3.ZERO, 0.012)
 		b.box("chrome", chrome, Vector3(0.035, 0.038, 0.15), Vector3(side * 0.858, 0.26, 0.76), Vector3.ZERO, 0.012)
-		b.box("trim", trim, Vector3(0.10, 0.03, 0.06), Vector3(side * 0.855, 0.335, -0.70), Vector3.ZERO, 0.01)
-		b.box("paint", paint, Vector3(0.135, 0.09, 0.075), Vector3(side * 0.935, 0.38, -0.68), Vector3.ZERO, 0.03)
-		b.box("chrome", chrome, Vector3(0.103, 0.06, 0.012), Vector3(side * 0.935, 0.38, -0.64), Vector3.ZERO, 0.004)
+		_part(b, "mirror_left" if side < 0.0 else "mirror_right")
 	b.cyl("chrome", chrome, 0.062, 0.018, Vector3(-0.842, 0.215, 1.62), Vector3(0.0, 0.0, 90.0), 16)
 
 	_build_hatch_interior(b)
@@ -591,8 +787,7 @@ func _build_pickup(b: Builder) -> void:
 	for side: float in [-1.0, 1.0]:
 		b.quad("glass", glass, Vector3(side * 0.753, 0.39, -0.62), Vector3(side * 0.753, 0.39, 0.265), Vector3(side * 0.618, 0.835, 0.265), Vector3(side * 0.618, 0.835, -0.285), Vector3(side, 0.25, 0.0))
 	b.box("accent", accent, Vector3(1.34, 0.08, 1.02), Vector3(0.0, 0.885, 0.235), Vector3.ZERO, 0.035)
-	for side: float in [-1.0, 1.0]:
-		b.box("accent", accent, Vector3(0.035, 0.016, 0.86), Vector3(side * 0.44, 0.928, 0.235), Vector3.ZERO, 0.006)
+	_part(b, "roof_item")
 	b.box("paint", paint, Vector3(1.52, 0.50, 0.08), Vector3(0.0, 0.61, 0.77), Vector3.ZERO, 0.03)
 	b.box("dark_glass", dark_glass, Vector3(0.90, 0.24, 0.02), Vector3(0.0, 0.70, 0.814), Vector3.ZERO, 0.02)
 
@@ -605,13 +800,7 @@ func _build_pickup(b: Builder) -> void:
 	for side: float in [-1.0, 1.0]:
 		b.box("chrome", chrome, Vector3(0.245, 0.175, 0.03), Vector3(side * 0.64, 0.225, -1.94), Vector3.ZERO, 0.03)
 		b.box("amber", _mat("amber"), Vector3(0.19, 0.05, 0.03), Vector3(side * 0.64, 0.105, -1.95), Vector3.ZERO, 0.012)
-	b.box("accent", accent, Vector3(1.82, 0.18, 0.18), Vector3(0.0, -0.145, -1.975), Vector3.ZERO, 0.05)
-	for side: float in [-1.0, 1.0]:
-		b.box("accent", accent, Vector3(0.10, 0.18, 0.26), Vector3(side * 0.86, -0.145, -1.87), Vector3.ZERO, 0.04)
-	b.box("trim", trim, Vector3(1.82, 0.05, 0.022), Vector3(0.0, -0.145, -2.07), Vector3.ZERO, 0.008)
-	b.box("trim", trim, Vector3(1.58, 0.10, 0.16), Vector3(0.0, -0.285, -1.93), Vector3.ZERO, 0.025)
-	b.box("chrome", chrome, Vector3(0.80, 0.03, 0.18), Vector3(0.0, -0.335, -1.90), Vector3.ZERO, 0.01)
-	_plate(b, Vector3(0.0, -0.145, -2.078), -1.0)
+	_part(b, "bumper_front")
 
 	# Cargo bed: floor, walls, rails, tailgate, spare wheel and toolbox.
 	b.box("trim", trim, Vector3(1.50, 0.05, 1.06), Vector3(0.0, 0.37, 1.35), Vector3.ZERO, 0.02)
@@ -627,15 +816,8 @@ func _build_pickup(b: Builder) -> void:
 	b.box("accent", accent, Vector3(0.15, 0.24, 0.28), Vector3(-0.52, 0.51, 0.99), Vector3.ZERO, 0.03)
 
 	# Rear fascia: bumper with step pad, tailgate plate, exhaust and hitch.
-	b.box("accent", accent, Vector3(1.82, 0.18, 0.18), Vector3(0.0, -0.145, 1.975), Vector3.ZERO, 0.05)
-	for side: float in [-1.0, 1.0]:
-		b.box("accent", accent, Vector3(0.10, 0.18, 0.26), Vector3(side * 0.86, -0.145, 1.87), Vector3.ZERO, 0.04)
-	b.box("trim", trim, Vector3(0.62, 0.03, 0.14), Vector3(0.0, -0.045, 1.99), Vector3.ZERO, 0.012)
-	b.box("trim", trim, Vector3(1.82, 0.05, 0.022), Vector3(0.0, -0.145, 2.07), Vector3.ZERO, 0.008)
-	b.box("trim", trim, Vector3(1.58, 0.10, 0.16), Vector3(0.0, -0.285, 1.93), Vector3.ZERO, 0.025)
-	b.box("trim", trim, Vector3(0.10, 0.10, 0.16), Vector3(0.0, -0.30, 2.02), Vector3.ZERO, 0.025)
-	b.cyl("chrome", chrome, 0.045, 0.22, Vector3(0.52, -0.30, 1.99), Vector3(90.0, 0.0, 0.0), 14)
-	b.cyl("trim", trim, 0.033, 0.02, Vector3(0.52, -0.30, 2.108), Vector3(90.0, 0.0, 0.0), 12)
+	_part(b, "bumper_rear")
+	_part(b, "exhaust")
 	_plate(b, Vector3(0.0, 0.45, 1.915), 1.0)
 
 	# Mirrors, handles, seams and antenna.
@@ -643,9 +825,7 @@ func _build_pickup(b: Builder) -> void:
 		_side_seam(b, side, -0.76, -0.13, 0.365, belt)
 		_side_seam(b, side, 0.30, -0.13, 0.365, belt)
 		b.box("chrome", chrome, Vector3(0.035, 0.042, 0.17), Vector3(side * 0.858, 0.30, 0.10), Vector3.ZERO, 0.012)
-		b.box("trim", trim, Vector3(0.10, 0.03, 0.07), Vector3(side * 0.86, 0.445, -0.60), Vector3.ZERO, 0.01)
-		b.box("trim", trim, Vector3(0.11, 0.15, 0.075), Vector3(side * 0.955, 0.49, -0.585), Vector3.ZERO, 0.03)
-		b.box("chrome", chrome, Vector3(0.088, 0.12, 0.012), Vector3(side * 0.955, 0.49, -0.545), Vector3.ZERO, 0.004)
+		_part(b, "mirror_left" if side < 0.0 else "mirror_right")
 	b.cyl("trim", trim, 0.010, 0.56, Vector3(0.72, 0.60, -0.74), Vector3(26.0, 0.0, 0.0), 6)
 	b.cyl("trim", trim, 0.028, 0.05, Vector3(0.72, 0.368, -0.851), Vector3(26.0, 0.0, 0.0), 8)
 
@@ -736,12 +916,7 @@ func _build_van(b: Builder) -> void:
 		b.box("chrome", chrome, Vector3(0.03, 0.05, 0.16), Vector3(side * 0.852, 0.58, 0.54), Vector3.ZERO, 0.01)
 
 	# Roof rack: two rails, posts and three crossbars.
-	for side: float in [-1.0, 1.0]:
-		b.box("trim", trim, Vector3(0.045, 0.04, 1.24), Vector3(side * 0.55, 1.085, 1.15), Vector3.ZERO, 0.012)
-		for post_z: float in [0.60, 1.70]:
-			b.box("trim", trim, Vector3(0.06, 0.05, 0.07), Vector3(side * 0.55, 1.065, post_z), Vector3.ZERO, 0.012)
-	for i: int in range(3):
-		b.box("trim", trim, Vector3(1.14, 0.035, 0.05), Vector3(0.0, 1.10, 0.62 + float(i) * 0.53), Vector3.ZERO, 0.012)
+	_part(b, "roof_item")
 
 	# Front fascia: tall grille, block lamp bezels, bumper and plate.
 	b.box("chrome", chrome, Vector3(0.86, 0.22, 0.045), Vector3(0.0, 0.20, -1.94), Vector3.ZERO, 0.02)
@@ -751,21 +926,12 @@ func _build_van(b: Builder) -> void:
 	for side: float in [-1.0, 1.0]:
 		b.box("chrome", chrome, Vector3(0.235, 0.155, 0.03), Vector3(side * 0.60, 0.205, -1.94), Vector3.ZERO, 0.03)
 		b.box("amber", _mat("amber"), Vector3(0.18, 0.045, 0.03), Vector3(side * 0.60, 0.10, -1.95), Vector3.ZERO, 0.012)
-	b.box("accent", accent, Vector3(1.82, 0.18, 0.18), Vector3(0.0, -0.145, -1.975), Vector3.ZERO, 0.05)
-	for side: float in [-1.0, 1.0]:
-		b.box("accent", accent, Vector3(0.10, 0.18, 0.26), Vector3(side * 0.86, -0.145, -1.87), Vector3.ZERO, 0.04)
-	b.box("trim", trim, Vector3(1.82, 0.05, 0.022), Vector3(0.0, -0.145, -2.07), Vector3.ZERO, 0.008)
-	b.box("trim", trim, Vector3(1.58, 0.10, 0.16), Vector3(0.0, -0.285, -1.93), Vector3.ZERO, 0.025)
+	_part(b, "bumper_front")
 	_plate(b, Vector3(0.0, -0.145, -2.078), -1.0)
 
 	# Rear bumper, plate and a single workhorse exhaust.
-	b.box("accent", accent, Vector3(1.82, 0.18, 0.18), Vector3(0.0, -0.145, 1.975), Vector3.ZERO, 0.05)
-	for side: float in [-1.0, 1.0]:
-		b.box("accent", accent, Vector3(0.10, 0.18, 0.26), Vector3(side * 0.86, -0.145, 1.87), Vector3.ZERO, 0.04)
-	b.box("trim", trim, Vector3(1.82, 0.05, 0.022), Vector3(0.0, -0.145, 2.07), Vector3.ZERO, 0.008)
-	b.box("trim", trim, Vector3(1.58, 0.10, 0.16), Vector3(0.0, -0.285, 1.93), Vector3.ZERO, 0.025)
-	b.cyl("chrome", chrome, 0.045, 0.22, Vector3(0.52, -0.30, 1.99), Vector3(90.0, 0.0, 0.0), 14)
-	b.cyl("trim", trim, 0.033, 0.02, Vector3(0.52, -0.30, 2.108), Vector3(90.0, 0.0, 0.0), 12)
+	_part(b, "bumper_rear")
+	_part(b, "exhaust")
 	_plate(b, Vector3(0.0, 0.20, 1.94), 1.0)
 
 	# Door seams, tall mirrors and a long van antenna.
@@ -773,9 +939,7 @@ func _build_van(b: Builder) -> void:
 		_side_seam(b, side, -0.895, -0.13, 0.33, belt)
 		_side_seam(b, side, 0.305, -0.13, 0.33, belt)
 		b.box("chrome", chrome, Vector3(0.035, 0.038, 0.16), Vector3(side * 0.858, 0.26, 0.06), Vector3.ZERO, 0.012)
-		b.box("trim", trim, Vector3(0.10, 0.03, 0.07), Vector3(side * 0.86, 0.445, -0.78), Vector3.ZERO, 0.01)
-		b.box("trim", trim, Vector3(0.11, 0.17, 0.075), Vector3(side * 0.955, 0.50, -0.765), Vector3.ZERO, 0.03)
-		b.box("chrome", chrome, Vector3(0.088, 0.13, 0.012), Vector3(side * 0.955, 0.50, -0.725), Vector3.ZERO, 0.004)
+		_part(b, "mirror_left" if side < 0.0 else "mirror_right")
 	b.cyl("trim", trim, 0.010, 0.56, Vector3(0.72, 0.42, -1.14), Vector3(22.0, 0.0, 0.0), 6)
 	b.cyl("trim", trim, 0.028, 0.05, Vector3(0.72, 0.34, -1.25), Vector3(22.0, 0.0, 0.0), 8)
 

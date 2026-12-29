@@ -10,6 +10,11 @@ const TEXT_PRIMARY: Color = Color(0.98, 0.96, 0.92)
 const TEXT_SOFT: Color = Color(0.98, 0.96, 0.92, 0.72)
 const PANEL_BG: Color = Color(0.07, 0.08, 0.1, 0.42)
 const PANEL_EDGE: Color = Color(1.0, 1.0, 1.0, 0.18)
+const DAMAGE_GOOD: Color = Color(0.48, 0.80, 0.50)
+const DAMAGE_WARN: Color = Color(0.96, 0.74, 0.30)
+const DAMAGE_BAD: Color = Color(0.93, 0.35, 0.28)
+const DAMAGE_BAR_LEFT: float = 28.0
+const DAMAGE_BAR_WIDTH: float = 128.0
 
 var touch_steer: float = 0.0
 var touch_throttle: bool = false
@@ -33,12 +38,16 @@ var _gas_button: Button
 var _brake_button: Button
 var _hand_button: Button
 var _showing_touch: bool = false
+var _damage_label: Label
+var _damage_fill: ColorRect
+var _damage_value: float = -1.0
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_speed()
+	_build_damage()
 	_build_buttons()
 	_build_toast()
 	_build_hint()
@@ -100,6 +109,23 @@ func _build_speed() -> void:
 	_unit_label.offset_right = 190.0
 	_unit_label.offset_bottom = -28.0
 	add_child(_unit_label)
+
+
+func _build_damage() -> void:
+	_damage_label = _label("", 15, TEXT_SOFT)
+	_place(_damage_label, 0.0, 1.0, 0.0, 1.0, DAMAGE_BAR_LEFT, -134.0, DAMAGE_BAR_LEFT + 200.0, -112.0)
+	add_child(_damage_label)
+	var track: ColorRect = ColorRect.new()
+	track.color = Color(0.07, 0.08, 0.1, 0.5)
+	track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(track, 0.0, 1.0, 0.0, 1.0, DAMAGE_BAR_LEFT, -108.0, DAMAGE_BAR_LEFT + DAMAGE_BAR_WIDTH, -101.0)
+	add_child(track)
+	_damage_fill = ColorRect.new()
+	_damage_fill.color = DAMAGE_GOOD
+	_damage_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(_damage_fill, 0.0, 1.0, 0.0, 1.0, DAMAGE_BAR_LEFT, -108.0, DAMAGE_BAR_LEFT + DAMAGE_BAR_WIDTH, -101.0)
+	add_child(_damage_fill)
+	set_damage(100.0)
 
 
 func _build_buttons() -> void:
@@ -261,6 +287,26 @@ func _set_touch_visible(value: bool) -> void:
 
 func set_speed(kmh: float) -> void:
 	_speed_label.text = str(int(round(kmh)))
+
+
+func set_damage(health: float) -> void:
+	var value: float = clampf(health, 0.0, 100.0)
+	if is_equal_approx(value, _damage_value):
+		return
+	_damage_value = value
+	_damage_label.text = L10n.t("hud_damage") % int(round(value))
+	_damage_fill.offset_right = DAMAGE_BAR_LEFT + DAMAGE_BAR_WIDTH * value / 100.0
+	var tint: Color = DAMAGE_GOOD
+	if value < 30.0:
+		tint = DAMAGE_BAD
+	elif value < 70.0:
+		tint = DAMAGE_WARN
+	_damage_fill.color = tint
+	_damage_label.add_theme_color_override("font_color", TEXT_SOFT if value >= 70.0 else tint)
+
+
+func damage_text() -> String:
+	return _damage_label.text
 
 
 func set_muted(muted: bool) -> void:
