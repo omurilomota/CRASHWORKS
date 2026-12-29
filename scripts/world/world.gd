@@ -33,6 +33,7 @@ var _weather_wet: float = 0.0
 var _weather_snow: float = 0.0
 var _snow_cover: MeshInstance3D
 var _snow_material: StandardMaterial3D
+var region_id: String = DriveRegion.DEFAULT_ID
 
 
 func _ready() -> void:
@@ -43,6 +44,7 @@ func build() -> void:
 	if _built:
 		return
 	_built = true
+	region_id = _pick_region()
 	pond_water_y = _base_height(POND.x, POND.y) - 0.7
 	network.build(Callable(self, "_base_height"))
 	network.set_height_probe(Callable(self, "_height_sampled"))
@@ -70,7 +72,21 @@ func build() -> void:
 	props.name = "Props"
 	add_child(props)
 	props.build(self)
-	atmosphere.apply_profile(DriveAtmosphere.DEFAULT_PROFILE, true)
+	atmosphere.apply_profile(DriveRegion.default_atmosphere(region_id), true)
+
+
+func _pick_region() -> String:
+	var cli: String = DriveRegion.cli_override()
+	if cli != "":
+		return cli
+	var saved: String = str(Settings.region_id)
+	if DriveRegion.PROFILES.has(DriveRegion.resolve(saved)):
+		return DriveRegion.resolve(saved)
+	return DriveRegion.DEFAULT_ID
+
+
+func region_profile() -> Dictionary:
+	return DriveRegion.profile(region_id)
 
 
 ## Analytic terrain before roads and pond are carved in.
@@ -181,19 +197,21 @@ func terrain_height(x: float, z: float) -> float:
 
 func _terrain_color(x: float, z: float, h: float, ny: float) -> Color:
 	var noise: float = 0.5 + 0.5 * sin(x * 0.041 + sin(z * 0.037) * 2.0) * cos(z * 0.029 - x * 0.013)
-	var lush: Color = Color("6f9c4b").lerp(Color("527f3e"), noise)
-	var dry: Color = Color("9aa55c")
+	var profile: Dictionary = region_profile()
+	var lush: Color = (profile["grass_a"] as Color).lerp(profile["grass_b"] as Color, noise)
+	var dry: Color = profile["dry"] as Color
+	var sand: Color = profile["sand"] as Color
 	var pond_d: float = Vector2(x, z).distance_to(POND)
 	if pond_d < 46.0:
-		var sand: float = smoothstep(pond_water_y + 2.4, pond_water_y + 0.2, h)
-		lush = lush.lerp(Color("cdbb8c"), sand)
+		var sand_amount: float = smoothstep(pond_water_y + 2.4, pond_water_y + 0.2, h)
+		lush = lush.lerp(sand, sand_amount)
 	if h > 24.0:
 		var rock: float = smoothstep(24.0, 38.0, h)
-		lush = lush.lerp(Color("a3a085"), rock * 0.65)
+		lush = lush.lerp(profile["high"] as Color, rock * 0.65)
 	if x > 110.0 and z > 60.0 and z < 190.0:
 		lush = lush.lerp(dry, 0.45)
 	if ny < 0.84:
-		lush = lush.lerp(Color("8f8877"), clampf((0.84 - ny) / 0.25, 0.0, 1.0))
+		lush = lush.lerp(profile["slope"] as Color, clampf((0.84 - ny) / 0.25, 0.0, 1.0))
 	if not _stream.is_empty():
 		var center: Vector3 = _stream["center"] as Vector3
 		var dir: Vector3 = _stream["dir"] as Vector3
@@ -205,7 +223,7 @@ func _terrain_color(x: float, z: float, h: float, ny: float) -> Color:
 			var half_w: float = RoadNetwork.stream_half_width(u) + 1.2
 			var water_y: float = center.y + RoadNetwork.stream_water_offset(u)
 			if absf(v) < half_w and h < water_y + 0.6:
-				lush = lush.lerp(Color("9a8f74"), 0.78)
+				lush = lush.lerp(sand.darkened(0.3), 0.78)
 				if h < water_y + 0.12:
 					lush = lush.lerp(Color("66736b"), 0.55)
 	return lush

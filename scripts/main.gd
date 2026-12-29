@@ -4,6 +4,7 @@ extends Node3D
 
 const HudScript = preload("res://scripts/ui/hud.gd")
 const PauseScript = preload("res://scripts/ui/pause_menu.gd")
+const StartScript = preload("res://scripts/ui/start_menu.gd")
 
 @onready var world: DriveWorld = $World
 @onready var car: DriveCar = $Car
@@ -12,6 +13,11 @@ const PauseScript = preload("res://scripts/ui/pause_menu.gd")
 @onready var weather: DriveWeather = $Weather
 @onready var hud: HudScript = $UI/HUD
 @onready var pause_menu: PauseScript = $UI/PauseMenu
+@onready var start_menu: StartScript = $UI/StartMenu
+
+static var _skip_menu: bool = false
+static var _resume_weather: String = ""
+static var _resume_atmosphere: String = ""
 
 var paused: bool = false
 var _in_puddle: bool = false
@@ -45,6 +51,15 @@ func _ready() -> void:
 	pause_menu.restore_requested.connect(_on_pause_restore)
 	pause_menu.sound_toggled.connect(toggle_mute)
 	pause_menu.volume_changed.connect(func(value: float) -> void: Settings.set_volume(value))
+	start_menu.start_requested.connect(_on_start_requested)
+	if _skip_menu:
+		_skip_menu = false
+		hud.dismiss_intro()
+		_apply_choice(_resume_weather, _resume_atmosphere)
+		_resume_weather = ""
+		_resume_atmosphere = ""
+	else:
+		_open_menu()
 
 
 func _setup_input_actions() -> void:
@@ -73,6 +88,10 @@ func _define_action(action: StringName, keys: Array) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not (event as InputEventKey).pressed or (event as InputEventKey).echo:
+		return
+	if start_menu.visible:
+		_on_start_requested(start_menu.region_id, start_menu.weather, start_menu.atmosphere)
+		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("toggle_pause"):
 		toggle_pause()
@@ -117,6 +136,8 @@ func _read_driving_input() -> void:
 	var back: bool = Input.is_action_pressed("drive_back") or hud.touch_brake
 	var steer: float = Input.get_axis("steer_left", "steer_right") + hud.touch_steer
 	var handbrake: bool = Input.is_action_pressed("handbrake") or hud.touch_handbrake
+	if start_menu.visible and (forward or back or absf(steer) > 0.01):
+		_on_start_requested(start_menu.region_id, start_menu.weather, start_menu.atmosphere)
 	car.handbrake = handbrake
 	car.steer_input = clampf(steer, -1.0, 1.0)
 	var v_fwd: float = car.forward_speed()
@@ -205,6 +226,32 @@ func cycle_camera() -> void:
 func toggle_mute() -> void:
 	Settings.set_muted(not Settings.muted)
 	AudioManager.play_ui()
+
+
+func _open_menu() -> void:
+	hud.dismiss_intro()
+	start_menu.open(str(Settings.region_id), str(Settings.weather_preset), str(Settings.atmosphere_profile))
+
+
+func _on_start_requested(region: String, weather_preset: String, atmosphere_profile: String) -> void:
+	start_menu.dismiss()
+	Settings.set_world_choice(region, weather_preset, atmosphere_profile)
+	AudioManager.play_ui()
+	if region != world.region_id:
+		if get_tree().current_scene == self:
+			_skip_menu = true
+			_resume_weather = weather_preset
+			_resume_atmosphere = atmosphere_profile
+			get_tree().reload_current_scene()
+		return
+	_apply_choice(weather_preset, atmosphere_profile)
+
+
+func _apply_choice(weather_preset: String, atmosphere_profile: String) -> void:
+	if atmosphere_profile != "" and world.atmosphere != null:
+		world.atmosphere.apply_profile(atmosphere_profile, true)
+	if weather_preset != "":
+		weather.set_weather(weather_preset, 1.0, 0.0, true)
 
 
 func cycle_atmosphere() -> void:

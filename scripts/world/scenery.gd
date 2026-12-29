@@ -8,6 +8,12 @@ const OAK_FOLIAGE: Array[Color] = [Color("4e8d46"), Color("5c9b4d"), Color("6ba6
 const TRUNK: Color = Color("6b4f37")
 const ROCK: Color = Color("8a8377")
 
+var pine_foliage: Array[Color] = PINE_FOLIAGE.duplicate()
+var oak_foliage: Array[Color] = OAK_FOLIAGE.duplicate()
+var trunk_color: Color = TRUNK
+var rock_color: Color = ROCK
+var pine_ratio: float = 0.44
+
 var world: DriveWorld
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var shared_material: StandardMaterial3D
@@ -18,6 +24,11 @@ var _tree_colliders: int = 0
 func build(p_world: DriveWorld) -> void:
 	world = p_world
 	rng.seed = 91723
+	pine_foliage = DriveRegion.colors(world.region_id, "pine_foliage")
+	oak_foliage = DriveRegion.colors(world.region_id, "oak_foliage")
+	trunk_color = DriveRegion.color(world.region_id, "trunk")
+	rock_color = DriveRegion.color(world.region_id, "rock")
+	pine_ratio = DriveRegion.float_value(world.region_id, "pine_ratio", 0.44)
 	shared_material = StandardMaterial3D.new()
 	shared_material.vertex_color_use_as_albedo = true
 	shared_material.roughness = 0.9
@@ -79,7 +90,7 @@ func _build_trees() -> void:
 		if not _can_place(x, z, 1.0):
 			continue
 		var roll: float = rng.randf()
-		var variant: int = 0 if roll < 0.44 else (1 if roll < 0.82 else 2)
+		var variant: int = 0 if roll < pine_ratio else (1 if roll < 0.82 else 2)
 		var scale_value: float = rng.randf_range(0.82, 1.32)
 		if variant == 2:
 			scale_value = rng.randf_range(0.7, 1.25)
@@ -271,22 +282,22 @@ func _finish(st: SurfaceTool) -> ArrayMesh:
 func _pine_mesh() -> ArrayMesh:
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_append(st, _cylinder(0.16, 0.28, 2.6, 6), Transform3D(Basis.IDENTITY, Vector3(0.0, 1.3, 0.0)), TRUNK.darkened(0.1))
-	_append(st, _cone(1.95, 2.9, 7), Transform3D(Basis.IDENTITY, Vector3(0.0, 3.2, 0.0)), PINE_FOLIAGE[0])
-	_append(st, _cone(1.55, 2.4, 7), Transform3D(Basis(Vector3.UP, 0.4), Vector3(0.0, 4.6, 0.0)), PINE_FOLIAGE[1])
-	_append(st, _cone(1.05, 2.0, 7), Transform3D(Basis(Vector3.UP, 0.8), Vector3(0.0, 5.9, 0.0)), PINE_FOLIAGE[2])
+	_append(st, _cylinder(0.16, 0.28, 2.6, 6), Transform3D(Basis.IDENTITY, Vector3(0.0, 1.3, 0.0)), trunk_color.darkened(0.1))
+	_append(st, _cone(1.95, 2.9, 7), Transform3D(Basis.IDENTITY, Vector3(0.0, 3.2, 0.0)), pine_foliage[0])
+	_append(st, _cone(1.55, 2.4, 7), Transform3D(Basis(Vector3.UP, 0.4), Vector3(0.0, 4.6, 0.0)), pine_foliage[1])
+	_append(st, _cone(1.05, 2.0, 7), Transform3D(Basis(Vector3.UP, 0.8), Vector3(0.0, 5.9, 0.0)), pine_foliage[2])
 	return _finish(st)
 
 
 func _oak_mesh() -> ArrayMesh:
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_append(st, _cylinder(0.2, 0.34, 2.6, 6), Transform3D(Basis.IDENTITY, Vector3(0.0, 1.3, 0.0)), TRUNK)
+	_append(st, _cylinder(0.2, 0.34, 2.6, 6), Transform3D(Basis.IDENTITY, Vector3(0.0, 1.3, 0.0)), trunk_color)
 	var crown: Array = [
-		[2.0, Vector3(0.0, 4.3, 0.0), Vector3(1.1, 0.88, 1.1), OAK_FOLIAGE[0]],
-		[1.35, Vector3(1.05, 3.8, 0.35), Vector3(1.0, 0.9, 1.0), OAK_FOLIAGE[1]],
-		[1.3, Vector3(-0.95, 3.9, -0.4), Vector3(1.0, 0.92, 1.0), OAK_FOLIAGE[1]],
-		[1.15, Vector3(0.15, 5.25, 0.2), Vector3(1.0, 0.85, 1.0), OAK_FOLIAGE[2]],
+		[2.0, Vector3(0.0, 4.3, 0.0), Vector3(1.1, 0.88, 1.1), oak_foliage[0]],
+		[1.35, Vector3(1.05, 3.8, 0.35), Vector3(1.0, 0.9, 1.0), oak_foliage[1]],
+		[1.3, Vector3(-0.95, 3.9, -0.4), Vector3(1.0, 0.92, 1.0), oak_foliage[1]],
+		[1.15, Vector3(0.15, 5.25, 0.2), Vector3(1.0, 0.85, 1.0), oak_foliage[2]],
 	]
 	for part: Array in crown:
 		var sphere: SphereMesh = _sphere(float(part[0]), 7, 4)
@@ -298,8 +309,8 @@ func _oak_mesh() -> ArrayMesh:
 func _bush_mesh() -> ArrayMesh:
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_append(st, _sphere(0.85, 7, 3), Transform3D(Basis.IDENTITY.scaled(Vector3(1.0, 0.72, 1.0)), Vector3(0.0, 0.55, 0.0)), OAK_FOLIAGE[0].darkened(0.08))
-	_append(st, _sphere(0.6, 6, 3), Transform3D(Basis.IDENTITY.scaled(Vector3(1.0, 0.7, 1.0)), Vector3(0.62, 0.4, 0.2)), OAK_FOLIAGE[1].darkened(0.12))
+	_append(st, _sphere(0.85, 7, 3), Transform3D(Basis.IDENTITY.scaled(Vector3(1.0, 0.72, 1.0)), Vector3(0.0, 0.55, 0.0)), oak_foliage[0].darkened(0.08))
+	_append(st, _sphere(0.6, 6, 3), Transform3D(Basis.IDENTITY.scaled(Vector3(1.0, 0.7, 1.0)), Vector3(0.62, 0.4, 0.2)), oak_foliage[1].darkened(0.12))
 	return _finish(st)
 
 
@@ -320,7 +331,7 @@ func _rock_mesh() -> ArrayMesh:
 		var idx: int = indices[k]
 		st.set_normal(normals[idx])
 		var shade: float = 0.92 + 0.12 * sin(float(idx) * 1.7)
-		st.set_color(Color(ROCK.r * shade, ROCK.g * shade, ROCK.b * shade))
+		st.set_color(Color(rock_color.r * shade, rock_color.g * shade, rock_color.b * shade))
 		st.add_vertex(verts[idx])
 	return _finish(st)
 

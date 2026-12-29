@@ -13,6 +13,7 @@ func _ready() -> void:
 	add_child(main)
 	await get_tree().process_frame
 	await get_tree().process_frame
+	main.start_menu.dismiss()
 	atmosphere = main.world.atmosphere
 	_run()
 	print("ATMOSPHERE_FAILURES=%d" % failures)

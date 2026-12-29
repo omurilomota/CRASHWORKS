@@ -8,6 +8,9 @@ const PATH: String = "user://open_drive.cfg"
 var muted: bool = false
 var volume: float = 0.8
 var camera_index: int = 0
+var region_id: String = "vale_sereno"
+var weather_preset: String = ""
+var atmosphere_profile: String = ""
 
 
 func _ready() -> void:
@@ -21,6 +24,10 @@ func load_settings() -> void:
 	muted = bool(config.get_value("audio", "muted", muted))
 	volume = clampf(float(config.get_value("audio", "volume", volume)), 0.0, 1.0)
 	camera_index = int(config.get_value("game", "camera_index", camera_index))
+	if not OS.has_feature("headless"):
+		region_id = str(config.get_value("world", "region_id", region_id))
+		weather_preset = str(config.get_value("world", "weather_preset", weather_preset))
+		atmosphere_profile = str(config.get_value("world", "atmosphere_profile", atmosphere_profile))
 
 
 func save_settings() -> void:
@@ -28,6 +35,9 @@ func save_settings() -> void:
 	config.set_value("audio", "muted", muted)
 	config.set_value("audio", "volume", volume)
 	config.set_value("game", "camera_index", camera_index)
+	config.set_value("world", "region_id", region_id)
+	config.set_value("world", "weather_preset", weather_preset)
+	config.set_value("world", "atmosphere_profile", atmosphere_profile)
 	config.save(PATH)
 
 
@@ -53,3 +63,13 @@ func set_camera_index(value: int) -> void:
 		return
 	camera_index = value
 	save_settings()
+
+
+func set_world_choice(region: String, weather: String, atmosphere: String) -> void:
+	if region_id == region and weather_preset == weather and atmosphere_profile == atmosphere:
+		return
+	region_id = region
+	weather_preset = weather
+	atmosphere_profile = atmosphere
+	save_settings()
+	changed.emit()

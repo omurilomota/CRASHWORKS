@@ -43,13 +43,13 @@ func _release_all() -> void:
 
 func _run() -> void:
 	var car: DriveCar = main.car as DriveCar
-	_check("intro_visible_at_start", main.hud.intro_visible(), "visible=true")
+	_check("start_menu_visible_at_start", main.start_menu.visible, "visible=true")
 	var key_event: InputEventKey = InputEventKey.new()
 	key_event.physical_keycode = KEY_F24
 	key_event.pressed = true
 	Input.parse_input_event(key_event)
 	await _frames(2)
-	_check("intro_dismissed", not main.hud.intro_visible(), "visible=false")
+	_check("start_menu_dismissed", not main.start_menu.visible, "visible=false")
 
 	await _wait(1.0)
 	_check("spawn_grounded", car.grounded_count == 4, "grounded=%d" % car.grounded_count)

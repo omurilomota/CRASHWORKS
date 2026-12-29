@@ -18,6 +18,7 @@ func _ready() -> void:
 	await _frames(20)
 	_capture()
 	main.hud.dismiss_intro()
+	main.start_menu.dismiss()
 	Input.action_press("drive_forward")
 	await _seconds(1.4)
 	_capture()

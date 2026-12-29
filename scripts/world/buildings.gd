@@ -5,19 +5,19 @@ extends Node3D
 ## paths), a small chapel, a plaza with a stone fountain, a barn with a silo,
 ## fences, signposts, a paved pad and a hilltop windmill.
 
-const WALLS: Array[Color] = [Color("f0e4cd"), Color("e7cfa9"), Color("cfdcd2"), Color("e8c9b0"), Color("dbd3c1")]
-const ROOFS: Array[Color] = [Color("b5533c"), Color("7d4b3a"), Color("5e6a6d"), Color("8f5a3c"), Color("4f5d52")]
-const SHUTTERS: Array[Color] = [Color("5f7d6d"), Color("778a9c"), Color("8c6a4f"), Color("6b7f5a"), Color("9a6b55")]
-const STONE: Color = Color("a8a195")
-const STONE_DARK: Color = Color("8d877b")
-const STONE_LIGHT: Color = Color("c6c0b2")
-const WOOD: Color = Color("7d6247")
-const WOOD_DARK: Color = Color("5f4a36")
-const WOOD_LIGHT: Color = Color("a08158")
-const TRIM: Color = Color("f6efe0")
+var WALLS: Array[Color] = [Color("f0e4cd"), Color("e7cfa9"), Color("cfdcd2"), Color("e8c9b0"), Color("dbd3c1")]
+var ROOFS: Array[Color] = [Color("b5533c"), Color("7d4b3a"), Color("5e6a6d"), Color("8f5a3c"), Color("4f5d52")]
+var SHUTTERS: Array[Color] = [Color("5f7d6d"), Color("778a9c"), Color("8c6a4f"), Color("6b7f5a"), Color("9a6b55")]
+var STONE: Color = Color("a8a195")
+var STONE_DARK: Color = Color("8d877b")
+var STONE_LIGHT: Color = Color("c6c0b2")
+var WOOD: Color = Color("7d6247")
+var WOOD_DARK: Color = Color("5f4a36")
+var WOOD_LIGHT: Color = Color("a08158")
+var TRIM: Color = Color("f6efe0")
 const GLASS: Color = Color("2a3d4a")
 const METAL: Color = Color("6b7078")
-const BRICK: Color = Color("9c6a52")
+var BRICK: Color = Color("9c6a52")
 const DARK: Color = Color("1f262b")
 
 const SURFACES: Array[String] = ["plaster", "roof", "stone", "wood", "plain"]
@@ -61,8 +61,23 @@ var pad_center: Vector2 = DriveWorld.PAD_CENTER
 
 ## Computes house/chapel/plaza placements and tree-free zones before scenery
 ## and props are generated.
+func apply_region(region_id: String) -> void:
+	WALLS = DriveRegion.colors(region_id, "walls")
+	ROOFS = DriveRegion.colors(region_id, "roofs")
+	SHUTTERS = DriveRegion.colors(region_id, "shutters")
+	STONE = DriveRegion.color(region_id, "stone")
+	STONE_DARK = DriveRegion.color(region_id, "stone_dark")
+	STONE_LIGHT = DriveRegion.color(region_id, "stone_light")
+	WOOD = DriveRegion.color(region_id, "wood")
+	WOOD_DARK = DriveRegion.color(region_id, "wood_dark")
+	WOOD_LIGHT = DriveRegion.color(region_id, "wood_light")
+	TRIM = DriveRegion.color(region_id, "trim")
+	BRICK = DriveRegion.color(region_id, "brick")
+
+
 func prepare(p_world: DriveWorld) -> void:
 	world = p_world
+	apply_region(world.region_id)
 	_spots.clear()
 	_reserved.clear()
 	for spec: Array in VILLAGE_SPECS:

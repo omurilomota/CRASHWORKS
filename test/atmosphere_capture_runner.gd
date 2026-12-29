@@ -23,6 +23,7 @@ func _ready() -> void:
 	add_child(main)
 	await _frames(30)
 	main.hud.dismiss_intro()
+	main.start_menu.dismiss()
 	await _frames(12)
 	if mode == "before":
 		_apply_legacy_look()
