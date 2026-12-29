@@ -3,6 +3,8 @@ extends CanvasLayer
 
 const ThemeFactory = preload("res://scripts/theme_factory.gd")
 const ContractBook = preload("res://scripts/contract_book.gd")
+const ReplayTimeline = preload("res://scripts/ui/replay_timeline.gd")
+const Tutorial = preload("res://scripts/tutorial.gd")
 
 ## Telemetry-style UI. All game text goes through L10n; numeric readouts and
 ## units are locale-neutral. Containers keep the chamber visible between panels.
@@ -23,7 +25,11 @@ var mode_label: Label
 var money_label: Label
 var mute_button: Button
 var zen_button: Button
+var daily_button: Button
 var status_label: Label
+var tutorial_row: HFlowContainer
+var tutorial_label: Label
+var tutorial_button: Button
 var config_row: HFlowContainer
 var obstacle_row: HFlowContainer
 var launch_row: HFlowContainer
@@ -41,11 +47,21 @@ var restart_button: Button
 var replay_play_button: Button
 var scrub_slider: HSlider
 var speed_slider: HSlider
+var replay_angle_slider: HSlider
+var replay_angle_button: Button
+var timeline: ReplayTimeline
+var time_scale_slider: HSlider
+var kmh_input: SpinBox
+var angle_input: SpinBox
+var position_input: SpinBox
+var preset_name_input: LineEdit
+var random_seed_input: SpinBox
 var toast_label: Label
 var toast_expiry: int = 0
 var current_panel: String = ""
 var state_name: String = "lab"
 var report_data: Dictionary = {}
+var comparison_data: Dictionary = {}
 
 
 func setup(p_controller: Node) -> void:
@@ -54,7 +70,7 @@ func setup(p_controller: Node) -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	root = Control.new()
 	root.name = "HUDRoot"
-	root.theme = ThemeFactory.make_theme()
+	root.theme = ThemeFactory.make_theme(bool(GameState.get_setting("high_contrast")))
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(root)
@@ -62,7 +78,15 @@ func setup(p_controller: Node) -> void:
 	_build_bottom()
 	_build_modal()
 	_build_toast()
+	_make_accessible_tree(root)
 	refresh()
+
+
+func _make_accessible_tree(node: Node) -> void:
+	if node is Button or node is Slider or node is LineEdit or node is OptionButton or node is ScrollContainer:
+		ThemeFactory.accessible(node as Control)
+	for child: Node in node.get_children():
+		_make_accessible_tree(child)
 
 
 func _build_top() -> void:
@@ -100,8 +124,11 @@ func _build_top() -> void:
 	nav_row.add_child(_nav_button(L10n.tr_text("settings"), "settings", 125))
 	zen_button = _nav_button(L10n.tr_text("zen_off"), "zen", 125)
 	nav_row.add_child(zen_button)
+	daily_button = _nav_button(L10n.tr_text("daily"), "daily", 135)
+	nav_row.add_child(daily_button)
 	nav_row.add_child(_nav_button(L10n.tr_text("pause"), "pause", 105))
 	nav_row.add_child(_nav_button(L10n.tr_text("vehicles"), "vehicles", 125))
+	nav_row.add_child(_nav_button(L10n.tr_text("configurator"), "configurator", 135))
 
 
 func _nav_button(text_value: String, action: String, width: float) -> Button:
@@ -125,6 +152,16 @@ func _build_bottom() -> void:
 	status_label = ThemeFactory.label("", 19, ThemeFactory.CYAN)
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vertical.add_child(status_label)
+	tutorial_row = HFlowContainer.new()
+	tutorial_row.add_theme_constant_override("h_separation", 7)
+	vertical.add_child(tutorial_row)
+	tutorial_label = ThemeFactory.label("", 17, ThemeFactory.STEEL)
+	tutorial_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tutorial_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tutorial_row.add_child(tutorial_label)
+	tutorial_button = ThemeFactory.button(L10n.tr_text("tutorial_dismiss"), 110)
+	tutorial_button.pressed.connect(_emit.bind("tutorial_dismiss", ""))
+	tutorial_row.add_child(tutorial_button)
 	config_row = HFlowContainer.new()
 	config_row.add_theme_constant_override("h_separation", 8)
 	config_row.add_theme_constant_override("v_separation", 6)
@@ -167,6 +204,14 @@ func _build_bottom() -> void:
 	power_bar.custom_minimum_size = Vector2(180, 42)
 	power_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	launch_row.add_child(power_bar)
+	launch_row.add_child(ThemeFactory.label(L10n.tr_text("time_scale"), 17, ThemeFactory.CYAN))
+	time_scale_slider = HSlider.new()
+	time_scale_slider.min_value = 0.05
+	time_scale_slider.max_value = 2.0
+	time_scale_slider.step = 0.05
+	time_scale_slider.custom_minimum_size = Vector2(120, 44)
+	time_scale_slider.value_changed.connect(_on_slider.bind("time_scale"))
+	launch_row.add_child(time_scale_slider)
 	launch_button = ThemeFactory.button(L10n.tr_text("hold_launch"), 220)
 	launch_button.button_down.connect(_emit.bind("charge_start", ""))
 	launch_button.button_up.connect(_emit.bind("charge_release", ""))
@@ -175,6 +220,8 @@ func _build_bottom() -> void:
 	launch_row.add_child(slowmo_button)
 	camera_button = _nav_button(L10n.tr_text("camera"), "camera", 115)
 	launch_row.add_child(camera_button)
+	launch_row.add_child(_nav_button(L10n.tr_text("camera_free"), "camera_free", 125))
+	launch_row.add_child(_nav_button(L10n.tr_text("camera_photo"), "camera_photo", 125))
 	replay_button = _nav_button(L10n.tr_text("replay"), "replay", 115)
 	launch_row.add_child(replay_button)
 	report_button = _nav_button(L10n.tr_text("report_tab"), "report", 155)
@@ -187,6 +234,13 @@ func _build_bottom() -> void:
 	vertical.add_child(replay_row)
 	replay_play_button = _nav_button(L10n.tr_text("replay_pause"), "replay_play", 100)
 	replay_row.add_child(replay_play_button)
+	timeline = ReplayTimeline.new()
+	timeline.seek_requested.connect(_on_timeline_seek)
+	replay_row.add_child(timeline)
+	replay_row.add_child(_nav_button(L10n.tr_text("frame_step"), "replay_frame_step", 125))
+	replay_row.add_child(_nav_button(L10n.tr_text("loop_a"), "replay_loop_a", 105))
+	replay_row.add_child(_nav_button(L10n.tr_text("loop_b"), "replay_loop_b", 105))
+	replay_row.add_child(_nav_button(L10n.tr_text("loop_toggle"), "replay_loop", 105))
 	replay_row.add_child(ThemeFactory.label(L10n.tr_text("scrub"), 17, ThemeFactory.CYAN))
 	scrub_slider = HSlider.new()
 	scrub_slider.min_value = 0
@@ -198,12 +252,23 @@ func _build_bottom() -> void:
 	replay_row.add_child(scrub_slider)
 	replay_row.add_child(ThemeFactory.label(L10n.tr_text("replay_speed"), 17, ThemeFactory.CYAN))
 	speed_slider = HSlider.new()
-	speed_slider.min_value = 0.1
-	speed_slider.max_value = 1.0
+	speed_slider.min_value = 0.05
+	speed_slider.max_value = 2.0
 	speed_slider.step = 0.05
 	speed_slider.custom_minimum_size = Vector2(110, 34)
 	speed_slider.value_changed.connect(_on_slider.bind("replay_speed"))
 	replay_row.add_child(speed_slider)
+	replay_row.add_child(ThemeFactory.label(L10n.tr_text("replay_angle"), 17, ThemeFactory.CYAN))
+	replay_angle_slider = HSlider.new()
+	replay_angle_slider.min_value = -180
+	replay_angle_slider.max_value = 180
+	replay_angle_slider.step = 1
+	replay_angle_slider.focus_mode = Control.FOCUS_ALL
+	replay_angle_slider.custom_minimum_size = Vector2(120, 34)
+	replay_angle_slider.value_changed.connect(_on_slider.bind("replay_angle"))
+	replay_row.add_child(replay_angle_slider)
+	replay_angle_button = _nav_button(L10n.tr_text("replay_angle_override"), "replay_angle_toggle", 155)
+	replay_row.add_child(replay_angle_button)
 	replay_row.add_child(_nav_button(L10n.tr_text("camera_orbit"), "camera_orbit", 100))
 	replay_row.add_child(_nav_button(L10n.tr_text("camera_close"), "camera_close", 130))
 	replay_row.add_child(_nav_button(L10n.tr_text("camera_chase"), "camera_chase", 110))
@@ -250,6 +315,10 @@ func _on_slider(value: float, action: String) -> void:
 	action_requested.emit(action, str(value))
 
 
+func _on_timeline_seek(value: float) -> void:
+	action_requested.emit("replay_seek", str(value))
+
+
 func _on_bool_action(value: bool, action: String) -> void:
 	_emit(action, "true" if value else "false")
 
@@ -257,11 +326,17 @@ func _on_bool_action(value: bool, action: String) -> void:
 func _on_option_selected(index: int, action: String) -> void:
 	var values: Array[String] = []
 	if action == "quality_set":
-		values = ["low", "medium", "high"]
+		values = ["auto", "low", "medium", "high"]
 	else:
 		values = ["en", "pt"]
 	if index >= 0 and index < values.size():
 		_emit(action, values[index])
+
+
+func set_high_contrast(value: bool) -> void:
+	if root != null:
+		root.theme = ThemeFactory.make_theme(value)
+	refresh()
 
 
 func refresh() -> void:
@@ -276,12 +351,17 @@ func refresh() -> void:
 	var zen_text: String = L10n.tr_text("zen_on") if bool(snap.get("zen", false)) else L10n.tr_text("zen_off")
 	mode_label.text = L10n.tr_text("zen") if bool(snap.get("zen", false)) else L10n.tr_text(state_name)
 	zen_button.text = zen_text
+	if daily_button != null:
+		daily_button.text = L10n.tr_text("daily_on") if bool(snap.get("daily", false)) else L10n.tr_text("daily_off")
 	mute_button.text = L10n.tr_text("sound_off") if bool(snap.get("muted", false)) else L10n.tr_text("sound_on")
 	status_label.text = _status_text(snap)
+	var tutorial_context: String = Tutorial.context_for(state_name, current_panel)
+	tutorial_row.visible = not GameState.is_tutorial_seen(tutorial_context)
+	tutorial_label.text = L10n.tr_text(Tutorial.text_key(tutorial_context))
 	power_bar.set_value_no_signal(float(snap.get("power", 0.0)) * 100.0)
 	angle_slider.set_value_no_signal(float(snap.get("angle", 0.0)))
 	position_slider.set_value_no_signal(float(snap.get("position", 0.0)))
-	obstacle_label.text = "%s %d/5" % [L10n.tr_text("obstacle_count"), int(snap.get("obstacle_count", 0))]
+	obstacle_label.text = "%s %d/8" % [L10n.tr_text("obstacle_count"), int(snap.get("obstacle_count", 0))]
 	var lab: bool = state_name == "lab"
 	var running: bool = state_name == "run"
 	var replay: bool = state_name == "replay"
@@ -301,6 +381,22 @@ func refresh() -> void:
 	scrub_slider.max_value = maxf(0.01, float(snap.get("replay_duration", 1.0)))
 	scrub_slider.set_value_no_signal(float(snap.get("replay_time", 0.0)))
 	speed_slider.set_value_no_signal(float(snap.get("replay_speed", 0.35)))
+	if replay_angle_slider != null and not replay_angle_slider.has_focus():
+		replay_angle_slider.set_value_no_signal(float(snap.get("replay_angle_yaw", 30.0)))
+	if replay_angle_button != null:
+		replay_angle_button.text = L10n.tr_text("replay_angle_off") if bool(snap.get("replay_angle_override", false)) else L10n.tr_text("replay_angle_override")
+	time_scale_slider.set_value_no_signal(float(snap.get("time_scale", 1.0)))
+	var markers_value: Variant = snap.get("replay_markers", [])
+	if typeof(markers_value) == TYPE_ARRAY:
+		var markers: Array = markers_value
+		timeline.set_timeline(float(snap.get("replay_duration", 1.0)), float(snap.get("replay_time", 0.0)), markers)
+	if current_panel == "configurator":
+		if kmh_input != null and not kmh_input.has_focus():
+			kmh_input.set_value_no_signal(float(snap.get("launch_kmh", 0.0)))
+		if angle_input != null and not angle_input.has_focus():
+			angle_input.set_value_no_signal(float(snap.get("angle", 0.0)))
+		if position_input != null and not position_input.has_focus():
+			position_input.set_value_no_signal(float(snap.get("position", 0.0)))
 
 
 func _status_text(snap: Dictionary) -> String:
@@ -308,6 +404,8 @@ func _status_text(snap: Dictionary) -> String:
 		"lab":
 			return "%s  |  %s  |  %s %d%%" % [L10n.tr_text("lab"), L10n.tr_text("hold_launch"), L10n.tr_text("power"), int(float(snap.get("power", 0.0)) * 100.0)]
 		"run":
+			if bool(snap.get("sim_paused", false)):
+				return L10n.tr_text("pause_title")
 			return "%s  |  %s %d%%  |  %s" % [L10n.tr_text("run"), L10n.tr_text("power"), int(float(snap.get("power", 0.0)) * 100.0), L10n.tr_text("camera")]
 		"replay":
 			return "%s  |  %s" % [L10n.tr_text("replay_state"), L10n.tr_text("replay_hint")]
@@ -349,6 +447,10 @@ func set_report_data(data: Dictionary) -> void:
 	report_data = data.duplicate(true)
 
 
+func set_comparison_data(data: Dictionary) -> void:
+	comparison_data = data.duplicate(true)
+
+
 func open_panel(kind: String) -> void:
 	current_panel = kind
 	modal_panel.visible = true
@@ -363,6 +465,10 @@ func open_panel(kind: String) -> void:
 			_build_contracts()
 		"settings":
 			_build_settings()
+		"configurator":
+			_build_configurator()
+		"history_compare":
+			_build_history_compare()
 		"pause":
 			_build_pause()
 		_:
@@ -416,6 +522,35 @@ func _row_button(row: HFlowContainer, text_value: String, action: String, value:
 	return button
 
 
+func _build_history_compare() -> void:
+	_modal_title(L10n.tr_text("history_compare_title"))
+	if comparison_data.is_empty():
+		_modal_text(L10n.tr_text("comparison_unavailable"), ThemeFactory.STEEL, 20)
+		return
+	var columns: HBoxContainer = HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 18)
+	modal_box.add_child(columns)
+	for side: String in ["first", "second"]:
+		var entry: Dictionary = comparison_data.get(side, {})
+		var column: VBoxContainer = VBoxContainer.new()
+		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		columns.add_child(column)
+		var texture: ImageTexture = GameState.get_thumbnail(int(entry.get("id", -1)))
+		if texture != null:
+			var image: TextureRect = TextureRect.new()
+			image.texture = texture
+			image.custom_minimum_size = Vector2(240, 135)
+			image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			column.add_child(image)
+		column.add_child(ThemeFactory.label("%s #%d" % [L10n.tr_text("run_number"), int(entry.get("id", 0))], 22, ThemeFactory.CYAN))
+		column.add_child(ThemeFactory.label("%s: %.1f km/h" % [L10n.tr_text("impact_speed"), float(entry.get("speed", 0.0))], 19, ThemeFactory.BONE))
+		column.add_child(ThemeFactory.label("%s: $%d" % [L10n.tr_text("total_damage"), int(entry.get("damage", 0.0))], 19, ThemeFactory.BONE))
+		column.add_child(ThemeFactory.label("%s: %d" % [L10n.tr_text("score"), int(entry.get("score", 0))], 19, ThemeFactory.BONE))
+	_modal_text("%s: %+d" % [L10n.tr_text("score"), int(comparison_data.get("score_delta", 0))], ThemeFactory.AMBER, 23)
+	_modal_button(L10n.tr_text("close"), "close_panel", "", 150)
+
+
 func _build_report() -> void:
 	var data: Dictionary = report_data
 	if data.is_empty() and controller != null:
@@ -453,7 +588,22 @@ func _build_report() -> void:
 		_modal_text(L10n.tr_text("no_history"), ThemeFactory.STEEL, 18)
 	else:
 		for entry: Dictionary in GameState.history:
-			_modal_text("%s  |  %.1f km/h  |  $%d  |  %d ★" % [L10n.tr_text("run_number"), float(entry.get("speed", 0.0)), int(entry.get("damage", 0.0)), int(entry.get("stars", 1))], ThemeFactory.BONE, 18)
+			var history_row: HFlowContainer = _button_row()
+			var entry_id: int = int(entry.get("id", -1))
+			var texture: ImageTexture = GameState.get_thumbnail(entry_id)
+			if texture != null:
+				var thumbnail: TextureRect = TextureRect.new()
+				thumbnail.texture = texture
+				thumbnail.custom_minimum_size = Vector2(120, 68)
+				thumbnail.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				thumbnail.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				history_row.add_child(thumbnail)
+			_row_button(history_row, "%s #%d  |  %.1f km/h  |  $%d  |  %d ★" % [L10n.tr_text("run_number"), entry_id, float(entry.get("speed", 0.0)), int(entry.get("damage", 0.0)), int(entry.get("stars", 1))], "history_replay", str(entry_id), 300)
+			_row_button(history_row, L10n.tr_text("favorite"), "history_favorite", str(entry_id), 110)
+			_row_button(history_row, L10n.tr_text("export_setup"), "history_export", str(entry_id), 130)
+		if GameState.history.size() >= 2:
+			var compare_ids: String = "%d,%d" % [int(GameState.history[0].get("id", 0)), int(GameState.history[1].get("id", 0))]
+			_row_button(_button_row(), L10n.tr_text("compare"), "history_compare", compare_ids, 180)
 	var actions: HFlowContainer = _button_row()
 	_row_button(actions, L10n.tr_text("replay"), "report_replay", "", 140)
 	_row_button(actions, L10n.tr_text("garage"), "garage", "", 140)
@@ -503,6 +653,12 @@ func _build_garage() -> void:
 		else:
 			paint_text += "  $%d" % GameState.PAINT_COSTS[i]
 		_row_button(paint_row, paint_text, "paint", str(i), 210)
+	_modal_text(L10n.tr_text("cosmetics"), ThemeFactory.CYAN, 22)
+	var cosmetic_row: HFlowContainer = _button_row()
+	for cosmetic_id: String in ["roof_decal", "wheel_style"]:
+		var owned: bool = GameState.owned_cosmetics.has(cosmetic_id)
+		var cosmetic_text: String = L10n.tr_text(cosmetic_id) + (" ✓" if owned else "  $%d" % int(GameState.COSMETIC_COSTS[cosmetic_id]))
+		_row_button(cosmetic_row, cosmetic_text, "cosmetic", cosmetic_id, 230)
 	_modal_button(L10n.tr_text("close"), "close_panel", "", 150)
 
 
@@ -533,7 +689,106 @@ func _build_contracts() -> void:
 		_modal_text("%s  |  %s\n%s\n%s: $%d" % [L10n.tr_text(str(definition.get("title_key", ""))), status, L10n.tr_text(str(definition.get("desc_key", ""))), L10n.tr_text("contract_reward"), int(definition.get("reward", 0))], ThemeFactory.SUCCESS if i < GameState.completed_contracts else ThemeFactory.BONE, 20)
 	if GameState.completed_contracts >= GameState.MAX_CONTRACTS:
 		_modal_text(L10n.tr_text("all_contracts_done"), ThemeFactory.SUCCESS, 23)
+	_modal_text("%s: %d runs  |  %s: $%.0f  |  %s: %d" % [L10n.tr_text("zen_stats"), int(GameState.zen_stats.get("runs", 0)), L10n.tr_text("total_damage"), float(GameState.zen_stats.get("damage", 0.0)), L10n.tr_text("best_score"), int(GameState.zen_stats.get("best_score", 0))], ThemeFactory.CYAN, 19)
+	var daily: Dictionary = GameState.ensure_daily_challenge()
+	_modal_text("%s: %s  |  %s: %d  |  %s: %d" % [L10n.tr_text("daily"), L10n.tr_text("daily_on") if GameState.daily_mode else L10n.tr_text("daily_off"), L10n.tr_text("daily_seed"), int(daily.get("seed", 0)), L10n.tr_text("daily_best"), int(daily.get("best", 0))], ThemeFactory.AMBER, 19)
 	_modal_button(L10n.tr_text("close"), "close_panel", "", 150)
+
+
+func _make_spin(minimum: float, maximum: float, step_value: float, action: String) -> SpinBox:
+	var input: SpinBox = SpinBox.new()
+	input.min_value = minimum
+	input.max_value = maximum
+	input.step = step_value
+	input.custom_minimum_size = Vector2(150, 44)
+	input.focus_mode = Control.FOCUS_ALL
+	input.value_changed.connect(_on_slider.bind(action))
+	modal_box.add_child(input)
+	return input
+
+
+func _emit_preset(action: String) -> void:
+	var preset_name: String = preset_name_input.text if preset_name_input != null else ""
+	_emit(action, preset_name)
+
+
+func _emit_randomize() -> void:
+	var seed_value: int = int(random_seed_input.value) if random_seed_input != null else 0
+	_emit("randomize", str(seed_value))
+
+
+func _build_configurator() -> void:
+	_modal_title(L10n.tr_text("configurator"))
+	if not GameState.is_tutorial_seen("configurator"):
+		_modal_text(L10n.tr_text("tutorial_configurator"), ThemeFactory.STEEL, 18)
+		_modal_button(L10n.tr_text("tutorial_dismiss"), "tutorial_dismiss", "", 130)
+	_modal_text(L10n.tr_text("launch_kmh"), ThemeFactory.CYAN, 20)
+	kmh_input = _make_spin(0.0, 220.0, 1.0, "launch_kmh")
+	_modal_text(L10n.tr_text("angle"), ThemeFactory.CYAN, 20)
+	angle_input = _make_spin(-10.0, 35.0, 1.0, "angle")
+	_modal_text(L10n.tr_text("position"), ThemeFactory.CYAN, 20)
+	position_input = _make_spin(-4.0, 4.0, 0.5, "position")
+	var edit_actions: HFlowContainer = _button_row()
+	_row_button(edit_actions, L10n.tr_text("rotate_obstacle"), "rotate_obstacle", "15", 170)
+	_row_button(edit_actions, L10n.tr_text("duplicate_obstacle"), "duplicate_obstacle", "", 190)
+	_row_button(edit_actions, L10n.tr_text("delete_obstacle"), "delete_obstacle", "", 170)
+	_row_button(edit_actions, L10n.tr_text("undo"), "undo", "", 110)
+	_row_button(edit_actions, L10n.tr_text("redo"), "redo", "", 110)
+	_row_button(edit_actions, L10n.tr_text("clear_obstacles"), "clear_obstacles", "", 150)
+	_modal_text(L10n.tr_text("player_obstacles"), ThemeFactory.CYAN, 20)
+	var world: Node = controller.get("world") as Node
+	if world != null:
+		var selection_row: HFlowContainer = _button_row()
+		for value: Variant in world.call("get_player_obstacles"):
+			var obstacle: Node3D = value as Node3D
+			if obstacle == null:
+				continue
+			var uid: int = int(obstacle.get_meta("config_uid", -1))
+			_row_button(selection_row, "%s #%d" % [L10n.tr_text(str(obstacle.get("kind"))), uid], "select_obstacle", str(uid), 150)
+	_modal_text(L10n.tr_text("presets"), ThemeFactory.CYAN, 20)
+	preset_name_input = LineEdit.new()
+	preset_name_input.placeholder_text = L10n.tr_text("preset_name")
+	preset_name_input.custom_minimum_size = Vector2(260, 44)
+	preset_name_input.focus_mode = Control.FOCUS_ALL
+	modal_box.add_child(preset_name_input)
+	var preset_actions: HFlowContainer = _button_row()
+	var save_button: Button = ThemeFactory.button(L10n.tr_text("save_preset"), 150)
+	save_button.pressed.connect(_emit_preset.bind("save_preset"))
+	preset_actions.add_child(save_button)
+	var load_button: Button = ThemeFactory.button(L10n.tr_text("load_preset"), 150)
+	load_button.pressed.connect(_emit_preset.bind("load_preset"))
+	preset_actions.add_child(load_button)
+	random_seed_input = SpinBox.new()
+	random_seed_input.min_value = 0
+	random_seed_input.max_value = 2147483647
+	random_seed_input.custom_minimum_size = Vector2(190, 44)
+	random_seed_input.focus_mode = Control.FOCUS_ALL
+	modal_box.add_child(random_seed_input)
+	var random_button: Button = ThemeFactory.button(L10n.tr_text("randomize"), 150)
+	random_button.pressed.connect(_emit_randomize)
+	preset_actions.add_child(random_button)
+	_modal_button(L10n.tr_text("close"), "close_panel", "", 150)
+
+
+func _add_bool_setting(text_value: String, setting_id: String, action: String) -> void:
+	var check: CheckButton = CheckButton.new()
+	check.text = text_value
+	check.button_pressed = bool(GameState.get_setting(setting_id))
+	ThemeFactory.accessible(check)
+	check.toggled.connect(_on_bool_action.bind(action))
+	modal_box.add_child(check)
+
+
+func _add_volume_setting(text_value: String, setting_id: String, action: String) -> void:
+	_modal_text(text_value, ThemeFactory.CYAN, 19)
+	var slider: HSlider = HSlider.new()
+	slider.min_value = -80.0
+	slider.max_value = 6.0
+	slider.step = 1.0
+	slider.value = float(GameState.get_setting(setting_id))
+	ThemeFactory.accessible(slider)
+	slider.value_changed.connect(_on_slider.bind(action))
+	modal_box.add_child(slider)
 
 
 func _build_settings() -> void:
@@ -541,19 +796,31 @@ func _build_settings() -> void:
 	var audio_check: CheckButton = CheckButton.new()
 	audio_check.text = L10n.tr_text("audio")
 	audio_check.button_pressed = not bool(GameState.get_setting("muted"))
+	ThemeFactory.accessible(audio_check)
 	audio_check.toggled.connect(_on_bool_action.bind("mute_set"))
 	modal_box.add_child(audio_check)
 	var shake_check: CheckButton = CheckButton.new()
 	shake_check.text = L10n.tr_text("camera_shake")
 	shake_check.button_pressed = bool(GameState.get_setting("shake"))
+	ThemeFactory.accessible(shake_check)
 	shake_check.toggled.connect(_on_bool_action.bind("shake_set"))
 	modal_box.add_child(shake_check)
+	_add_bool_setting(L10n.tr_text("reduced_motion"), "reduced_motion", "reduced_motion_set")
+	_add_bool_setting(L10n.tr_text("letterbox"), "letterbox", "letterbox_set")
+	_add_bool_setting(L10n.tr_text("auto_director"), "auto_director", "auto_director_set")
+	_add_bool_setting(L10n.tr_text("high_contrast"), "high_contrast", "high_contrast_set")
+	_add_bool_setting(L10n.tr_text("telemetry"), "telemetry", "telemetry_set")
+	_add_volume_setting(L10n.tr_text("sfx_volume"), "sfx_volume", "volume_sfx")
+	_add_volume_setting(L10n.tr_text("ui_volume"), "ui_volume", "volume_ui")
+	_add_volume_setting(L10n.tr_text("ambient_volume"), "ambient_volume", "volume_ambient")
 	_modal_text(L10n.tr_text("quality"), ThemeFactory.CYAN, 21)
 	var quality_option: OptionButton = OptionButton.new()
-	quality_option.add_item(L10n.tr_text("low"), 0)
-	quality_option.add_item(L10n.tr_text("medium"), 1)
-	quality_option.add_item(L10n.tr_text("high"), 2)
-	quality_option.selected = ["low", "medium", "high"].find(str(GameState.get_setting("quality")))
+	quality_option.add_item(L10n.tr_text("auto"), 0)
+	quality_option.add_item(L10n.tr_text("low"), 1)
+	quality_option.add_item(L10n.tr_text("medium"), 2)
+	quality_option.add_item(L10n.tr_text("high"), 3)
+	quality_option.selected = maxi(0, ["auto", "low", "medium", "high"].find(str(GameState.get_setting("quality"))))
+	ThemeFactory.accessible(quality_option)
 	quality_option.item_selected.connect(_on_option_selected.bind("quality_set"))
 	modal_box.add_child(quality_option)
 	_modal_text(L10n.tr_text("quality_note"), ThemeFactory.STEEL, 18)
@@ -562,6 +829,7 @@ func _build_settings() -> void:
 	language_option.add_item("English", 0)
 	language_option.add_item("Português (BR)", 1)
 	language_option.selected = 0 if L10n.language == "en" else 1
+	ThemeFactory.accessible(language_option)
 	language_option.item_selected.connect(_on_option_selected.bind("language_set"))
 	modal_box.add_child(language_option)
 	_modal_text(L10n.tr_text("web_audio_hint"), ThemeFactory.STEEL, 18)

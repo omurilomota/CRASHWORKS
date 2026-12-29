@@ -13,19 +13,21 @@ const DANGER: Color = Color("ff2e4d")
 const BLACK: Color = Color("101216")
 
 
-static func make_theme() -> Theme:
+static func make_theme(high_contrast: bool = false) -> Theme:
 	var theme: Theme = Theme.new()
+	var primary_text: Color = Color.WHITE if high_contrast else BONE
+	var accent: Color = Color("ffff00") if high_contrast else AMBER
 	theme.default_font_size = 20
-	theme.set_color("font_color", "Label", BONE)
-	theme.set_color("font_color", "Button", BONE)
-	theme.set_color("font_hover_color", "Button", AMBER)
+	theme.set_color("font_color", "Label", primary_text)
+	theme.set_color("font_color", "Button", primary_text)
+	theme.set_color("font_hover_color", "Button", accent)
 	theme.set_color("font_pressed_color", "Button", GRAPHITE)
 	theme.set_color("font_disabled_color", "Button", STEEL)
 	theme.set_stylebox("normal", "Button", button_style(GRAPHITE.lightened(0.08), STEEL))
-	theme.set_stylebox("hover", "Button", button_style(GRAPHITE.lightened(0.16), AMBER))
-	theme.set_stylebox("pressed", "Button", button_style(AMBER, AMBER))
+	theme.set_stylebox("hover", "Button", button_style(GRAPHITE.lightened(0.16), accent))
+	theme.set_stylebox("pressed", "Button", button_style(accent, accent))
 	theme.set_stylebox("disabled", "Button", button_style(GRAPHITE, STEEL.darkened(0.35)))
-	theme.set_stylebox("focus", "Button", button_style(Color(0, 0, 0, 0), CYAN))
+	theme.set_stylebox("focus", "Button", button_style(Color(0, 0, 0, 0), Color.WHITE if high_contrast else CYAN))
 	theme.set_stylebox("panel", "PanelContainer", panel_style(GRAPHITE.lightened(0.035), STEEL.darkened(0.25)))
 	theme.set_stylebox("panel", "Panel", panel_style(GRAPHITE.lightened(0.035), STEEL.darkened(0.25)))
 	theme.set_color("font_color", "CheckButton", BONE)
@@ -72,12 +74,21 @@ static func label(text_value: String, font_size: int = 20, color: Color = BONE) 
 	return result
 
 
+static func accessible(control: Control) -> Control:
+	control.focus_mode = Control.FOCUS_ALL
+	var minimum: Vector2 = control.custom_minimum_size
+	control.custom_minimum_size = Vector2(minimum.x, maxf(minimum.y, 44.0))
+	return control
+
+
 static func button(text_value: String, min_width: float = 110.0) -> Button:
 	var result: Button = Button.new()
 	result.text = text_value
-	result.custom_minimum_size = Vector2(min_width, 42)
-	result.focus_mode = Control.FOCUS_NONE
+	result.custom_minimum_size = Vector2(min_width, 44)
+	# Keyboard/gamepad focus is part of the public control contract.
+	result.focus_mode = Control.FOCUS_ALL
 	result.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	accessible(result)
 	return result
 
 

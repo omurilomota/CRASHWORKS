@@ -9,6 +9,17 @@ const SFX_FILES: Dictionary = {
 	"reward": "res://audio/reward.wav",
 	"click": "res://audio/click.wav",
 	"contract": "res://audio/contract.wav",
+	"crunch_a": "res://audio/crunch_a.wav",
+	"crunch_b": "res://audio/crunch_b.wav",
+	"crunch_c": "res://audio/crunch_c.wav",
+	"glass": "res://audio/glass.wav",
+	"brick_crumble": "res://audio/brick_crumble.wav",
+	"eject_whoosh": "res://audio/eject_whoosh.wav",
+	"slowmo_in": "res://audio/slowmo_in.wav",
+	"slowmo_out": "res://audio/slowmo_out.wav",
+	"star_chime": "res://audio/star_chime.wav",
+	"ui_hover": "res://audio/ui_hover.wav",
+	"explosion_boost": "res://audio/explosion_boost.wav",
 }
 
 var streams: Dictionary = {}
@@ -46,6 +57,7 @@ func _ready() -> void:
 			var wav: AudioStreamWAV = ambient_stream as AudioStreamWAV
 			wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
 			wav.loop_begin = 0
+			# 16-bit mono PCM contains two bytes per sample frame.
 			wav.loop_end = int(wav.data.size() * 0.5)
 			ambient_player.stream = wav
 		else:
@@ -53,11 +65,13 @@ func _ready() -> void:
 	else:
 		push_warning("AudioManager: ambient.wav not found")
 	muted = bool(GameState.get_setting("muted"))
-	_apply_mute()
+	if not GameState.settings_changed.is_connected(Callable(self, "_on_settings_changed")):
+		GameState.settings_changed.connect(Callable(self, "_on_settings_changed"))
+	_apply_settings()
 
 
 func _input(event: InputEvent) -> void:
-	var is_input: bool = event is InputEventMouseButton or event is InputEventScreenTouch or event is InputEventKey
+	var is_input: bool = event is InputEventMouseButton or event is InputEventScreenTouch or event is InputEventKey or event is InputEventJoypadButton
 	if is_input and paused_for_focus:
 		resume_audio()
 	if audio_unlocked:
@@ -104,6 +118,25 @@ func toggle_mute() -> void:
 func _apply_mute() -> void:
 	for bus_index: int in range(AudioServer.get_bus_count()):
 		AudioServer.set_bus_mute(bus_index, muted)
+
+
+func _apply_bus_levels() -> void:
+	for bus_name: String in ["SFX", "UI", "Ambient"]:
+		var bus_index: int = AudioServer.get_bus_index(bus_name)
+		if bus_index < 0:
+			continue
+		var setting_id: String = "ambient_volume" if bus_name == "Ambient" else (bus_name.to_lower() + "_volume")
+		AudioServer.set_bus_volume_db(bus_index, float(GameState.get_setting(setting_id)))
+
+
+func _apply_settings() -> void:
+	_apply_mute()
+	_apply_bus_levels()
+
+
+func _on_settings_changed() -> void:
+	muted = bool(GameState.get_setting("muted"))
+	_apply_settings()
 
 
 func set_paused(value: bool, focus_pause: bool = false) -> void:

@@ -36,7 +36,7 @@ func _run() -> void:
 		return
 	_check(world.vehicle != null and world.vehicle.chassis != null, "vehicle chassis was not created")
 	_check(world.recorder != null, "replay recorder was not created")
-	_check(AudioManager.streams.size() == 6, "not all six SFX streams were imported")
+	_check(AudioManager.streams.size() == AudioManager.SFX_FILES.size(), "not all configured SFX streams were imported")
 	_check(AudioManager.ambient_player.stream is AudioStreamWAV, "ambient WAV was not imported")
 
 	# Audio unlock and global mute are exposed by the same autoload used by the
@@ -105,6 +105,13 @@ func _run() -> void:
 	main.set("manual_slowmo", true)
 	main.call("restart_run")
 	await get_tree().process_frame
+	# restart_run replaces LabWorld so its physics space is clean. Reacquire the
+	# current world instead of retaining a reference to the freed previous one.
+	world = main.get("world") as LabWorld
+	_check(world != null, "restart did not recreate the world")
+	if world == null:
+		await _finish()
+		return
 	_check(not bool(main.get("manual_slowmo")), "restart retained manual slow-motion")
 	_check(is_equal_approx(Engine.time_scale, 1.0), "restart retained a transient time scale")
 
@@ -167,6 +174,11 @@ func _run() -> void:
 	for i: int in range(10):
 		main.call("restart_run")
 		await get_tree().process_frame
+		world = main.get("world") as LabWorld
+		_check(world != null, "restart %d did not recreate the world" % (i + 1))
+		if world == null:
+			await _finish()
+			return
 		_check(int(main.get("phase")) == 0, "restart %d did not return to LAB" % (i + 1))
 		_check(world.vehicle != null and world.vehicle.chassis != null, "restart %d lost the vehicle" % (i + 1))
 		_check(world.recorder.frame_count() == 0, "restart %d retained replay frames" % (i + 1))
