@@ -9,10 +9,14 @@ const POND: Vector2 = Vector2(212.0, -70.0)
 const POND_RADIUS: float = 38.0
 const SPAWN: Vector3 = Vector3(60.0, 0.0, 120.0)
 const BOUNDARY: float = 312.0
+const PAD_CENTER: Vector2 = Vector2(86.0, 142.0)
+const PAD_HALF: Vector2 = Vector2(14.5, 10.5)
+const PAD_MARGIN: float = 3.5
 
 var network: RoadNetwork = RoadNetwork.new()
 var heights: Array[PackedFloat32Array] = []
 var pond_water_y: float = 0.0
+var pad_ground_y: float = 0.0
 var puddles: Array[Dictionary] = []
 var grass_body: StaticBody3D
 var sun: DirectionalLight3D
@@ -34,6 +38,7 @@ func build() -> void:
 	pond_water_y = _base_height(POND.x, POND.y) - 0.7
 	network.build(Callable(self, "_base_height"))
 	network.set_height_probe(Callable(self, "_height_sampled"))
+	pad_ground_y = _height_core(PAD_CENTER.x, PAD_CENTER.y)
 	_fill_heights()
 	_build_terrain()
 	var road_root: Node3D = Node3D.new()
@@ -77,8 +82,18 @@ func _gauss(x: float, z: float, cx: float, cz: float, sigma: float) -> float:
 	return exp(-(dx * dx + dz * dz) / (2.0 * sigma * sigma))
 
 
-## Final terrain height: base, pond bowl and flattened road corridor.
+## Final terrain height: base, pond bowl, road corridor and flat pad.
 func height_at(x: float, z: float) -> float:
+	var h: float = _height_core(x, z)
+	var dx: float = absf(x - PAD_CENTER.x) - PAD_HALF.x
+	var dz: float = absf(z - PAD_CENTER.y) - PAD_HALF.y
+	var edge: float = maxf(dx, dz)
+	if edge < PAD_MARGIN:
+		h = lerpf(h, pad_ground_y, smoothstep(PAD_MARGIN, 0.0, edge))
+	return h
+
+
+func _height_core(x: float, z: float) -> float:
 	var h: float = _base_height(x, z)
 	var pond_d: float = Vector2(x, z).distance_to(POND)
 	if pond_d < 48.0:

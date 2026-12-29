@@ -186,11 +186,12 @@ func _build_grid() -> void:
 			_grid[cell] = bucket
 
 
-func nearest(x: float, z: float) -> Dictionary:
+func nearest(x: float, z: float, search_all: bool = false) -> Dictionary:
 	var cell: Vector2i = Vector2i(floori(x / GRID_CELL), floori(z / GRID_CELL))
 	var best: int = -1
 	var best_d2: float = INF
-	for ring: int in range(0, 3):
+	var ring: int = 0
+	while ring <= 48:
 		for offset_z: int in range(-ring, ring + 1):
 			for offset_x: int in range(-ring, ring + 1):
 				if ring > 0 and absi(offset_x) != ring and absi(offset_z) != ring:
@@ -209,13 +210,16 @@ func nearest(x: float, z: float) -> Dictionary:
 						best = index
 		if best >= 0 and ring >= 1:
 			break
+		ring += 1
+		if not search_all and ring > 2:
+			break
 	if best < 0:
 		return {"valid": false, "dist": 999.0, "y": 0.0, "half": 0.0, "index": -1}
 	return {"valid": true, "dist": sqrt(best_d2), "y": sample_pos[best].y, "half": sample_half[best], "index": best}
 
 
 func nearest_transform(x: float, z: float, lift: float = 0.62) -> Transform3D:
-	var near: Dictionary = nearest(x, z)
+	var near: Dictionary = nearest(x, z, true)
 	if not bool(near.get("valid", false)):
 		return Transform3D(Basis.IDENTITY, Vector3(x, 30.0, z))
 	var index: int = int(near["index"])

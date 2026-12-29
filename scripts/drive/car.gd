@@ -40,7 +40,7 @@ const GEAR_SPEEDS: Array[float] = [0.0, 7.0, 13.0, 20.0, 28.0, 37.0, 60.0]
 @export var tire_grip: float = 1.12
 @export var cornering_stiffness: float = 9.0
 @export var handbrake_grip: float = 0.42
-@export var drive_force: float = 5800.0
+@export var drive_force: float = 6600.0
 @export var reverse_force: float = 2800.0
 @export var brake_force: float = 11000.0
 @export var top_speed: float = 46.0
@@ -226,6 +226,9 @@ func _drive_step(delta: float) -> void:
 		if absf(drive_input) < 0.01 and brake_input < 0.01:
 			var roll: float = float(SURFACE_ROLL.get(surface, 0.0))
 			long_force += -vlong * (18.0 + roll * 22.0)
+			# Parking hold: a released car settles instead of creeping downhill.
+			if absf(v_fwd) < 0.8:
+				long_force += -signf(vlong) * minf(950.0, absf(vlong) * 4200.0)
 
 		var room: float = sqrt(maxf(0.0, max_tire * max_tire - lat_force * lat_force))
 		long_force = clampf(long_force, -room, room)

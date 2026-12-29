@@ -31,8 +31,10 @@ func reset_all() -> void:
 		var body: RigidBody3D = entry["body"] as RigidBody3D
 		if not is_instance_valid(body):
 			continue
+		var home: Transform3D = entry["xf"] as Transform3D
+		home.origin += Vector3(0.0, 0.05, 0.0)
 		body.freeze = true
-		body.global_transform = entry["xf"] as Transform3D
+		body.global_transform = home
 		body.linear_velocity = Vector3.ZERO
 		body.angular_velocity = Vector3.ZERO
 		body.freeze = false

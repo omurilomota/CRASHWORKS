@@ -16,7 +16,7 @@ var material: StandardMaterial3D
 var st: SurfaceTool
 var colliders: StaticBody3D
 var blades: Node3D
-var pad_center: Vector2 = Vector2(86.0, 142.0)
+var pad_center: Vector2 = DriveWorld.PAD_CENTER
 
 
 func build(p_world: DriveWorld) -> void:
