@@ -750,7 +750,7 @@ func set_weather_look(wet: float, snow: float) -> void:
 		return
 	var wetness: float = clampf(wet, 0.0, 1.0)
 	var cover: float = clampf(snow, 0.0, 1.0)
-	asphalt_material.albedo_color = Color("454a52").lerp(Color("22262c"), wetness * 0.6).lerp(Color("c4cdd8"), cover * 0.6)
+	asphalt_material.albedo_color = Color("69707a").lerp(Color("3f4550"), wetness * 0.6).lerp(Color("c4cdd8"), cover * 0.6)
 	asphalt_material.roughness = lerpf(lerpf(0.92, 0.28, wetness), 0.78, cover)
 	asphalt_material.metallic = 0.18 * wetness * (1.0 - cover)
 	dirt_material.albedo_color = Color("a3855f").lerp(Color("6b563c"), wetness * 0.55).lerp(Color("ccd5df"), cover * 0.7)
@@ -763,11 +763,11 @@ func _proc_material(key: String) -> StandardMaterial3D:
 	var mat: StandardMaterial3D = ProcTex.material(key).duplicate() as StandardMaterial3D
 	match key:
 		"asphalt":
-			mat.albedo_color = Color("5a5f68")
+			mat.albedo_color = Color("69707a")
 		"dirt":
-			mat.albedo_color = Color("b89a74")
+			mat.albedo_color = Color("a3855f")
 		"concrete":
-			mat.albedo_color = Color("a29b8b")
+			mat.albedo_color = Color("8d8676")
 	return mat
 
 
