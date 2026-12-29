@@ -92,13 +92,22 @@ func _run_menu_checks() -> void:
 	var loaded: int = saved.load(Settings.PATH)
 	_check("choice_saved_to_disk", loaded == OK and str(saved.get_value("world", "weather_preset", "")) == "clear" and str(saved.get_value("world", "atmosphere_profile", "")) == "golden", "load=%d" % loaded)
 
-	Settings.region_id = "alta_montanha"
-	Settings.save_settings()
+	Settings.set_world_choice("alta_montanha", "snow", "overcast")
 	var reread: ConfigFile = ConfigFile.new()
 	reread.load(Settings.PATH)
 	_check("region_saved_to_disk", str(reread.get_value("world", "region_id", "")) == "alta_montanha")
-	Settings.region_id = "vale_sereno"
+	_check("camera_change_keeps_world", _camera_change_preserves_world())
 	Settings.set_world_choice("vale_sereno", "", "")
+
+
+func _camera_change_preserves_world() -> bool:
+	var before: String = str(Settings.region_id)
+	Settings.set_camera_index((Settings.camera_index + 1) % 3)
+	var saved: ConfigFile = ConfigFile.new()
+	saved.load(Settings.PATH)
+	var ok_flag: bool = str(saved.get_value("world", "region_id", "")) == before
+	Settings.set_camera_index((Settings.camera_index + 2) % 3)
+	return ok_flag
 
 
 func _run_second_region() -> void:

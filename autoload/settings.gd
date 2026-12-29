@@ -12,6 +12,7 @@ var region_id: String = "vale_sereno"
 var weather_preset: String = ""
 var atmosphere_profile: String = ""
 var car_style: String = "coupe"
+var _world_dirty: bool = false
 
 
 func _ready() -> void:
@@ -37,10 +38,11 @@ func save_settings() -> void:
 	config.set_value("audio", "muted", muted)
 	config.set_value("audio", "volume", volume)
 	config.set_value("game", "camera_index", camera_index)
-	config.set_value("world", "region_id", region_id)
-	config.set_value("world", "weather_preset", weather_preset)
-	config.set_value("world", "atmosphere_profile", atmosphere_profile)
-	config.set_value("world", "car_style", car_style)
+	if _world_dirty or not OS.has_feature("headless"):
+		config.set_value("world", "region_id", region_id)
+		config.set_value("world", "weather_preset", weather_preset)
+		config.set_value("world", "atmosphere_profile", atmosphere_profile)
+		config.set_value("world", "car_style", car_style)
 	config.save(PATH)
 
 
@@ -73,6 +75,7 @@ func set_car_style(id: String) -> void:
 	if car_style == wanted:
 		return
 	car_style = wanted
+	_world_dirty = true
 	save_settings()
 	changed.emit()
 
@@ -83,5 +86,6 @@ func set_world_choice(region: String, weather: String, atmosphere: String) -> vo
 	region_id = region
 	weather_preset = weather
 	atmosphere_profile = atmosphere
+	_world_dirty = true
 	save_settings()
 	changed.emit()
