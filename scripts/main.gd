@@ -15,6 +15,7 @@ const PauseScript = preload("res://scripts/ui/pause_menu.gd")
 
 var paused: bool = false
 var _in_puddle: bool = false
+var _brake_lights_on: bool = false
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 
@@ -96,6 +97,7 @@ func _process(delta: float) -> void:
 	if paused:
 		return
 	_read_driving_input()
+	_update_car_lights()
 	AudioManager.update_weather(weather.rain_level, weather.snow_level, delta)
 	AudioManager.update_drive(
 		car.rpm_ratio,
@@ -138,6 +140,17 @@ func _read_driving_input() -> void:
 	else:
 		car.drive_input = 0.0
 		car.brake_input = 0.0
+
+
+func _update_car_lights() -> void:
+	var profile: String = world.atmosphere.current_profile if world.atmosphere != null else ""
+	var low_light: bool = profile == "night" or profile == "dusk" or profile == "overcast"
+	var bad_weather: bool = weather.rain_level > 0.35 or weather.snow_level > 0.35
+	car.set_lights(low_light or bad_weather)
+	var braking: bool = car.brake_input > 0.05 or car.handbrake
+	if braking != _brake_lights_on:
+		_brake_lights_on = braking
+		car.set_brake_lights(braking)
 
 
 func _is_offroad() -> bool:

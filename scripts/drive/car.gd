@@ -301,6 +301,16 @@ func _update_model(delta: float) -> void:
 		_model.call("apply_wheels", steer_angle, wheel_roll, wheel_grounded, wheel_compression)
 
 
+func set_lights(enabled: bool) -> void:
+	if _model != null and _model.has_method("set_lights"):
+		_model.call("set_lights", enabled)
+
+
+func set_brake_lights(enabled: bool) -> void:
+	if _model != null and _model.has_method("set_brake_lights"):
+		_model.call("set_brake_lights", enabled)
+
+
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	var count: int = state.get_contact_count()
 	if count == 0:
