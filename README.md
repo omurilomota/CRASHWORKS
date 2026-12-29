@@ -41,6 +41,7 @@ godot --path .
 # Importar e rodar os testes headless
 godot --headless --path . --import
 godot --headless --path . test/car_runner.tscn
+godot --headless --path . test/car_model_runner.tscn
 godot --headless --path . test/world_runner.tscn
 godot --headless --path . test/drive_runner.tscn
 godot --headless --path . test/props_runner.tscn
@@ -80,7 +81,7 @@ scenes/
 scripts/
   main.gd                   # fluxo do jogo, inputs, pausa, câmera, reset e áudio
   drive/car.gd              # física raycast: suspensão, motor, pneus, derrapagem
-  drive/car_model.gd        # cupê low-poly procedural com rodas animadas
+  drive/car_model.gd        # carrocerias procedurais (cupê e picape), interior, rodas e lâmpadas
   camera/chase_camera.gd    # perseguidora com mola, FOV por velocidade e anti-travessia
   world/world.gd            # terreno, lagoa, luz/céu/névoa, reset e superfícies
   world/atmosphere.gd       # perfis de atmosfera, transições, brilho de janelas noturno

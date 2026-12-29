@@ -41,6 +41,8 @@ REQUIRED = [
     "scripts/art/mesh_kit.gd",
     "scripts/art/mesh_merge.gd",
     "test/car_runner.gd",
+    "test/car_model_runner.gd",
+    "test/car_showcase_runner.gd",
     "test/world_runner.gd",
     "test/drive_runner.gd",
     "test/props_runner.gd",
@@ -180,7 +182,7 @@ def main() -> int:
         ok(f"audio_registered:{name}", name in audio_manager)
 
     # Runners print a failures counter and use exit codes.
-    for runner in ["car_runner", "world_runner", "drive_runner", "props_runner", "audio_runner", "atmosphere_runner", "perf_runner"]:
+    for runner in ["car_runner", "car_model_runner", "world_runner", "drive_runner", "props_runner", "audio_runner", "atmosphere_runner", "perf_runner"]:
         text = read(f"test/{runner}.gd")
         ok(f"runner:{runner}", "FAILURES=" in text and "quit(" in text)
 
