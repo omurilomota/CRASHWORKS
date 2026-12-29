@@ -52,6 +52,7 @@ func _setup_input_actions() -> void:
 	_define_action("cycle_camera", [KEY_C])
 	_define_action("toggle_pause", [KEY_ESCAPE, KEY_P])
 	_define_action("toggle_mute", [KEY_M])
+	_define_action("cycle_atmosphere", [KEY_F4])
 
 
 func _define_action(action: StringName, keys: Array) -> void:
@@ -78,6 +79,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("reset_car"):
 		reset_to_road()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("cycle_atmosphere"):
+		cycle_atmosphere()
 		get_viewport().set_input_as_handled()
 
 
@@ -180,6 +184,13 @@ func cycle_camera() -> void:
 func toggle_mute() -> void:
 	Settings.set_muted(not Settings.muted)
 	AudioManager.play_ui()
+
+
+func cycle_atmosphere() -> void:
+	if world.atmosphere == null:
+		return
+	var profile: String = world.atmosphere.cycle_profile()
+	hud.show_toast(L10n.t("toast_atmosphere") % L10n.t("atm_%s" % profile))
 
 
 func _on_pause_reset_road() -> void:

@@ -32,6 +32,12 @@ const STRINGS: Dictionary = {
 		"toast_restored": "Cenário restaurado",
 		"toast_muted": "Som desligado",
 		"toast_unmuted": "Som ligado",
+		"toast_atmosphere": "Atmosfera: %s",
+		"atm_morning": "manhã",
+		"atm_golden": "dourada",
+		"atm_overcast": "nublado",
+		"atm_dusk": "crepúsculo",
+		"atm_night": "noite",
 	},
 	"en": {
 		"hud_camera": "Camera",
@@ -63,6 +69,12 @@ const STRINGS: Dictionary = {
 		"toast_restored": "Scenery restored",
 		"toast_muted": "Sound off",
 		"toast_unmuted": "Sound on",
+		"toast_atmosphere": "Atmosphere: %s",
+		"atm_morning": "morning",
+		"atm_golden": "golden",
+		"atm_overcast": "overcast",
+		"atm_dusk": "dusk",
+		"atm_night": "night",
 	},
 }
 
