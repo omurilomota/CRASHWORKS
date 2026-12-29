@@ -25,6 +25,7 @@ var scenery: DriveScenery
 var buildings: DriveBuildings
 var props: DriveProps
 var _built: bool = false
+var _stream: Dictionary = {}
 
 
 func _ready() -> void:
@@ -38,6 +39,7 @@ func build() -> void:
 	pond_water_y = _base_height(POND.x, POND.y) - 0.7
 	network.build(Callable(self, "_base_height"))
 	network.set_height_probe(Callable(self, "_height_sampled"))
+	_stream = network.stream_spec()
 	pad_ground_y = _height_core(PAD_CENTER.x, PAD_CENTER.y)
 	_fill_heights()
 	_build_terrain()
@@ -48,13 +50,14 @@ func build() -> void:
 	_build_water()
 	_build_boundary()
 	_setup_environment()
+	buildings = DriveBuildings.new()
+	buildings.name = "Buildings"
+	add_child(buildings)
+	buildings.prepare(self)
 	scenery = DriveScenery.new()
 	scenery.name = "Scenery"
 	add_child(scenery)
 	scenery.build(self)
-	buildings = DriveBuildings.new()
-	buildings.name = "Buildings"
-	add_child(buildings)
 	buildings.build(self)
 	props = DriveProps.new()
 	props.name = "Props"
@@ -106,7 +109,32 @@ func _height_core(x: float, z: float) -> float:
 		if dist < RoadNetwork.BLEND_END:
 			var blend: float = smoothstep(RoadNetwork.BLEND_END, RoadNetwork.BLEND_START, dist)
 			h = lerpf(h, float(near["y"]) - 0.10, blend)
-	return h
+	return _carve_stream(x, z, h)
+
+
+## Stream channel carved across the loop (outside the road corridor) so the
+## small stone culvert bridge has a real gully on both sides.
+func _carve_stream(x: float, z: float, h: float) -> float:
+	if _stream.is_empty():
+		return h
+	var center: Vector3 = _stream["center"] as Vector3
+	var dir: Vector3 = _stream["dir"] as Vector3
+	var normal: Vector3 = _stream["normal"] as Vector3
+	var rel: Vector3 = Vector3(x - center.x, 0.0, z - center.z)
+	var u: float = rel.dot(dir)
+	var au: float = absf(u)
+	if au <= 5.3 or au >= 44.0:
+		return h
+	var v: float = rel.dot(normal)
+	var half_w: float = RoadNetwork.stream_half_width(u)
+	if absf(v) >= half_w + 2.6:
+		return h
+	var bank: float = smoothstep(half_w + 2.5, half_w * 0.35, absf(v))
+	var gate: float = smoothstep(5.3, 7.9, au)
+	var bed_target: float = center.y + RoadNetwork.stream_bed_offset(u)
+	if u < 0.0:
+		bed_target = h - 1.35
+	return lerpf(h, minf(h, bed_target), bank * gate)
 
 
 func _height_sampled(x: float, z: float) -> float:
@@ -158,6 +186,20 @@ func _terrain_color(x: float, z: float, h: float, ny: float) -> Color:
 		lush = lush.lerp(dry, 0.45)
 	if ny < 0.84:
 		lush = lush.lerp(Color("8f8877"), clampf((0.84 - ny) / 0.25, 0.0, 1.0))
+	if not _stream.is_empty():
+		var center: Vector3 = _stream["center"] as Vector3
+		var dir: Vector3 = _stream["dir"] as Vector3
+		var normal: Vector3 = _stream["normal"] as Vector3
+		var rel: Vector3 = Vector3(x - center.x, 0.0, z - center.z)
+		var u: float = rel.dot(dir)
+		if absf(u) > 5.0 and absf(u) < 38.0:
+			var v: float = rel.dot(normal)
+			var half_w: float = RoadNetwork.stream_half_width(u) + 1.2
+			var water_y: float = center.y + RoadNetwork.stream_water_offset(u)
+			if absf(v) < half_w and h < water_y + 0.6:
+				lush = lush.lerp(Color("9a8f74"), 0.78)
+				if h < water_y + 0.12:
+					lush = lush.lerp(Color("66736b"), 0.55)
 	return lush
 
 

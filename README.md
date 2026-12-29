@@ -48,6 +48,7 @@ godot --headless --path . test/audio_runner.tscn
 # Probes que precisam de janela real
 godot --path . --resolution 1280x720 test/perf_runner.tscn
 godot --path . --resolution 1280x720 test/capture_runner.tscn -- --out=C:/tmp/shot_%d.png
+godot --path . --resolution 1280x720 test/architecture_capture_runner.tscn -- --out=C:/tmp/arch_%d.png
 
 python tools/validate.py
 ```
@@ -79,15 +80,16 @@ scripts/
   drive/car.gd              # física raycast: suspensão, motor, pneus, derrapagem
   drive/car_model.gd        # cupê low-poly procedural com rodas animadas
   camera/chase_camera.gd    # perseguidora com mola, FOV por velocidade e anti-travessia
-  world/world.gd            # terreno, lagoa, luz/céu/névoa, reset e superfícies
-  world/road_network.gd     # estradas por spline, malhas, faixas e colisão
+  world/world.gd            # terreno, lagoa, córrego, luz/céu/névoa, reset e superfícies
+  world/road_network.gd     # estradas por spline, guias, faixas, remendos, ponte e guarda-corpos
   world/scenery.gd          # árvores, arbustos, pedras, juncos e nuvens (MultiMesh)
-  world/buildings.gd        # vila, celeiro, silo, cercas, placas, praça e moinho
+  world/buildings.gd        # vila em 3 estilos, capela, praça com fonte, celeiro, moinho
   world/props.gd            # cones, barris, caixas, feno, barreiras e poças
   fx/drive_fx.gd            # poeira, fumaça, respingo e marcas de derrapagem
   ui/hud.gd, ui/pause_menu.gd
   art/mesh_kit.gd           # caixas chanfradas procedurais com cache
-  art/mesh_merge.gd         # junta primitivas com cor por vértice
+  art/mesh_merge.gd         # junta primitivas com cor por vértice e UV compacto
+  art/proc_tex.gd           # 7 texturas procedurais 128 px e materiais compartilhados
 autoload/
   settings.gd               # preferências persistentes
   l10n.gd                   # PT-BR / EN
@@ -118,6 +120,21 @@ tools/                      # generate_audio.py, validate.py, serve_web.py
   usam MultiMesh; sombras direcionais de dois splits, céu procedural e névoa
   quente de fim de tarde. O carro usa chanfros gerados por `MeshKit` (cache de
   malhas) e um cupê terracota de teto creme.
+- **Arquitetura e ruas nível 2.** A vila é gerada a partir de uma tabela de
+  lotes ao longo da curva do spawn (10 casas em 3 estilos: cottage com
+  alpendre, sobrado com varanda e telhado de quatro águas, solar com varanda
+  lateral), mais capela com espadaña e praça com fonte. Cada casa tem
+  embasamento de pedra, beirais, cumeeira, esquadrias com caixilho e peitoril,
+  portas paineladas, chaminé, calhas/condutores, muro baixo, pilares e caminho
+  de lajes; os colisores acompanham as casas, varandas e muros. As malhas são
+  um único `ArrayMesh` de 5 superfícies (reboco, telha, pedra, madeira,
+  detalhes) usando 7 texturas procedurais de 128 px geradas uma vez
+  (`ProcTex`, cache estático). As estradas ganharam guias, faixa de borda
+  contínua, remendos, tachões, marcos de beira, encontros limpos (pontas das
+  trilhas encaixadas no centro do laço + leques de terra), guarda-corpos nos
+  aclives de terra e um pequeno bueiro/ponte de pedra sobre um córrego
+  escavado no terreno. A API pública de `RoadNetwork` (`sample_at`, `nearest`,
+  `nearest_transform`, `roads`, `build_visuals`) não mudou.
 - **Áudio sintetizado offline.** `tools/generate_audio.py` gera os 10 WAVs. Em
   runtime só há `AudioStreamWAV` em loop, com pitch/volume do motor,
   derrapagem e vento atualizados pela telemetria do carro. O áudio só é
