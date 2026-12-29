@@ -50,6 +50,7 @@ func _run_checks() -> void:
 	_check("start_menu_hides_intro", not main.hud.intro_visible())
 	_check("menu_region_label", main.start_menu._region_label.text == L10n.t("region_vale_sereno"), main.start_menu._region_label.text)
 	_check("menu_weather_label", main.start_menu._weather_label.text == L10n.t("weather_clear"), main.start_menu._weather_label.text)
+	_check("menu_car_label", main.start_menu._car_label.text == L10n.t("car_coupe"), main.start_menu._car_label.text)
 
 
 func _run_menu_checks() -> void:
@@ -64,6 +65,10 @@ func _run_menu_checks() -> void:
 	menu._cycle_region(-1)
 	_check("menu_cycle_region_back", menu.region_id == "vale_sereno", menu.region_id)
 
+	menu._cycle_car(1)
+	menu._cycle_car(1)
+	menu._cycle_car(1)
+	_check("menu_cycle_car", menu.car_style == "van" and menu._car_label.text == L10n.t("car_van"), menu.car_style)
 	menu.weather = "rain"
 	menu._cycle_atmosphere(-1)
 	menu.atmosphere = "dusk"
@@ -74,6 +79,7 @@ func _run_menu_checks() -> void:
 	_check("start_applies_weather", main.weather.preset == "rain" and main.weather.rain_level > 0.9, "preset=%s level=%.2f" % [main.weather.preset, main.weather.rain_level])
 	_check("start_applies_atmosphere", main.world.atmosphere.current_profile == "dusk", main.world.atmosphere.current_profile)
 	_check("start_persists_choice", Settings.weather_preset == "rain" and Settings.atmosphere_profile == "dusk" and Settings.region_id == "vale_sereno", "%s/%s/%s" % [Settings.region_id, Settings.weather_preset, Settings.atmosphere_profile])
+	_check("start_applies_car", Settings.car_style == "van" and main.car._model.body_style == CarModel.BodyStyle.VAN, "style=%s" % Settings.car_style)
 
 	menu.open("vale_sereno", "clear", "golden")
 	Input.action_press("drive_forward")

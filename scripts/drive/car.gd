@@ -301,6 +301,11 @@ func _update_model(delta: float) -> void:
 		_model.call("apply_wheels", steer_angle, wheel_roll, wheel_grounded, wheel_compression)
 
 
+func set_body_style_id(id: String) -> void:
+	if _model != null and _model.has_method("set_body_style_id"):
+		_model.call("set_body_style_id", id)
+
+
 func set_lights(enabled: bool) -> void:
 	if _model != null and _model.has_method("set_lights"):
 		_model.call("set_lights", enabled)

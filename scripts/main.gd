@@ -20,6 +20,7 @@ static var _keys_hint_shown: bool = false
 static var _resume_weather: String = ""
 static var _resume_atmosphere: String = ""
 
+var traffic: DriveTraffic
 var paused: bool = false
 var _in_puddle: bool = false
 var _brake_lights_on: bool = false
@@ -35,7 +36,13 @@ func _ready() -> void:
 	$UI.process_mode = Node.PROCESS_MODE_ALWAYS
 	car.surface_provider = Callable(world, "surface_for")
 	car.collided.connect(_on_car_collided)
+	car.set_body_style_id(_car_style_id())
 	car.reset_to(world.spawn_transform())
+	traffic = DriveTraffic.new()
+	traffic.name = "Traffic"
+	add_child(traffic)
+	traffic.process_mode = Node.PROCESS_MODE_PAUSABLE
+	traffic.setup(world, car)
 	camera_rig.setup(car, Settings.camera_index)
 	fx.setup(car, world)
 	weather.setup(world, car)
@@ -94,7 +101,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not (event as InputEventKey).pressed or (event as InputEventKey).echo:
 		return
 	if start_menu.visible:
-		_on_start_requested(start_menu.region_id, start_menu.weather, start_menu.atmosphere)
+		_on_start_requested(start_menu.region_id, start_menu.weather, start_menu.atmosphere, start_menu.car_style)
 		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("toggle_pause"):
@@ -141,7 +148,7 @@ func _read_driving_input() -> void:
 	var steer: float = Input.get_axis("steer_left", "steer_right") + hud.touch_steer
 	var handbrake: bool = Input.is_action_pressed("handbrake") or hud.touch_handbrake
 	if start_menu.visible and (forward or back or absf(steer) > 0.01):
-		_on_start_requested(start_menu.region_id, start_menu.weather, start_menu.atmosphere)
+		_on_start_requested(start_menu.region_id, start_menu.weather, start_menu.atmosphere, start_menu.car_style)
 	car.handbrake = handbrake
 	car.steer_input = clampf(steer, -1.0, 1.0)
 	var v_fwd: float = car.forward_speed()
@@ -234,12 +241,22 @@ func toggle_mute() -> void:
 
 func _open_menu() -> void:
 	hud.dismiss_intro()
-	start_menu.open(str(Settings.region_id), str(Settings.weather_preset), str(Settings.atmosphere_profile))
+	start_menu.open(str(Settings.region_id), str(Settings.weather_preset), str(Settings.atmosphere_profile), str(Settings.car_style))
 
 
-func _on_start_requested(region: String, weather_preset: String, atmosphere_profile: String) -> void:
+func _car_style_id() -> String:
+	for arg: String in OS.get_cmdline_user_args():
+		if arg.begins_with("--car="):
+			return arg.substr(6)
+	return str(Settings.car_style)
+
+
+func _on_start_requested(region: String, weather_preset: String, atmosphere_profile: String, car_style: String = "") -> void:
 	start_menu.dismiss()
 	Settings.set_world_choice(region, weather_preset, atmosphere_profile)
+	if car_style != "":
+		Settings.set_car_style(car_style)
+		car.set_body_style_id(car_style)
 	AudioManager.play_ui()
 	if region != world.region_id:
 		if get_tree().current_scene == self:
@@ -309,6 +326,8 @@ func _on_pause_restore() -> void:
 func reset_to_road() -> void:
 	var target: Transform3D = world.reset_transform(car.global_position)
 	car.reset_to(target)
+	if traffic != null:
+		traffic.reset()
 	camera_rig.snap()
 	hud.show_toast(L10n.t("toast_reset"))
 	AudioManager.play_ui()
@@ -316,6 +335,8 @@ func reset_to_road() -> void:
 
 func restart_at_start() -> void:
 	car.reset_to(world.spawn_transform())
+	if traffic != null:
+		traffic.reset()
 	camera_rig.snap()
 	world.props.reset_all()
 	hud.show_toast(L10n.t("toast_restart"))

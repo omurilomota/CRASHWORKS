@@ -11,6 +11,7 @@ var camera_index: int = 0
 var region_id: String = "vale_sereno"
 var weather_preset: String = ""
 var atmosphere_profile: String = ""
+var car_style: String = "coupe"
 
 
 func _ready() -> void:
@@ -28,6 +29,7 @@ func load_settings() -> void:
 		region_id = str(config.get_value("world", "region_id", region_id))
 		weather_preset = str(config.get_value("world", "weather_preset", weather_preset))
 		atmosphere_profile = str(config.get_value("world", "atmosphere_profile", atmosphere_profile))
+		car_style = str(config.get_value("world", "car_style", car_style))
 
 
 func save_settings() -> void:
@@ -38,6 +40,7 @@ func save_settings() -> void:
 	config.set_value("world", "region_id", region_id)
 	config.set_value("world", "weather_preset", weather_preset)
 	config.set_value("world", "atmosphere_profile", atmosphere_profile)
+	config.set_value("world", "car_style", car_style)
 	config.save(PATH)
 
 
@@ -63,6 +66,15 @@ func set_camera_index(value: int) -> void:
 		return
 	camera_index = value
 	save_settings()
+
+
+func set_car_style(id: String) -> void:
+	var wanted: String = id if CarModel.STYLES.has(id) else "coupe"
+	if car_style == wanted:
+		return
+	car_style = wanted
+	save_settings()
+	changed.emit()
 
 
 func set_world_choice(region: String, weather: String, atmosphere: String) -> void:
