@@ -5,8 +5,8 @@ extends Control
 
 signal start_requested(region: String, weather: String, atmosphere: String, car_style: String, map_id: String)
 
-const ATMOSPHERES: Array[String] = ["morning", "golden", "overcast", "dusk", "night"]
-const WEATHERS: Array[String] = ["clear", "rain", "snow"]
+const ATMOSPHERES: Array[String] = ["auto", "morning", "golden", "overcast", "dusk", "night"]
+const WEATHERS: Array[String] = ["auto", "clear", "rain", "snow"]
 
 var region_id: String = DriveRegion.DEFAULT_ID
 var weather: String = "clear"

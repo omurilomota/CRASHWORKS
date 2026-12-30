@@ -7,6 +7,9 @@ extends Node
 
 const DEFAULT_PROFILE: String = "golden"
 const PROFILE_ORDER: Array[String] = ["morning", "golden", "overcast", "dusk", "night"]
+const AUTO_ORDER: Array[String] = ["morning", "golden", "dusk", "night"]
+const AUTO_DAY_SECONDS: float = 180.0
+const AUTO_TRANSITION_SECONDS: float = 8.0
 
 const ALIASES: Dictionary = {
 	"morning": "morning",
@@ -205,7 +208,11 @@ var window_glow_node: MeshInstance3D
 var window_glow_material: StandardMaterial3D
 var cloud_override: StandardMaterial3D
 var current_profile: String = ""
+var auto_mode: bool = false
+var auto_time: float = 0.0
 
+var _auto_stage: int = -1
+var _transition_duration: float = 2.0
 var _current: Dictionary = {}
 var _target: Dictionary = {}
 var _from: Dictionary = {}
@@ -254,9 +261,15 @@ func apply_profile(name: String, instant: bool = false) -> bool:
 	if not PROFILES.has(key):
 		push_warning("DriveAtmosphere: unknown profile '%s'" % name)
 		return false
+	auto_mode = false
+	_auto_stage = -1
+	return _begin_profile(key, instant, transition_seconds)
+
+
+func _begin_profile(key: String, instant: bool, duration: float) -> bool:
 	var target: Dictionary = profile_params(key)
 	current_profile = key
-	if instant or not _initialized or transition_seconds <= 0.0:
+	if instant or not _initialized or duration <= 0.0:
 		_current = target
 		_target = target.duplicate(true)
 		_from = target.duplicate(true)
@@ -268,6 +281,7 @@ func apply_profile(name: String, instant: bool = false) -> bool:
 	_from = _current.duplicate(true)
 	_target = target
 	_t = 0.0
+	_transition_duration = maxf(duration, 0.001)
 	_transitioning = true
 	return true
 
@@ -279,6 +293,48 @@ func cycle_profile() -> String:
 	return next
 
 
+## Automatic day cycle: morning -> golden -> dusk -> night, repeated over
+## auto_day_seconds with a long crossfade. Drive it with set_auto_time().
+func set_auto(enabled: bool, instant: bool = false, time_seconds: float = -1.0) -> void:
+	auto_mode = enabled
+	if not enabled:
+		_auto_stage = -1
+		return
+	if time_seconds >= 0.0:
+		auto_time = time_seconds
+	_sync_auto(instant)
+
+
+func set_auto_time(time_seconds: float) -> void:
+	auto_time = time_seconds
+	if auto_mode:
+		_sync_auto(false)
+
+
+func auto_stage_seconds() -> float:
+	return AUTO_DAY_SECONDS / float(AUTO_ORDER.size())
+
+
+func auto_profile_at(time_seconds: float) -> String:
+	return AUTO_ORDER[_auto_index(time_seconds)]
+
+
+func _auto_index(time_seconds: float) -> int:
+	var phase: float = fposmod(time_seconds, AUTO_DAY_SECONDS)
+	return int(floor(phase / auto_stage_seconds())) % AUTO_ORDER.size()
+
+
+func _sync_auto(instant: bool) -> void:
+	var index: int = _auto_index(auto_time)
+	var key: String = AUTO_ORDER[index]
+	if index == _auto_stage and current_profile == key:
+		return
+	_auto_stage = index
+	if not instant and key == current_profile:
+		return
+	_begin_profile(key, instant, AUTO_TRANSITION_SECONDS)
+
+
 func is_transitioning() -> bool:
 	return _transitioning
 
@@ -286,7 +342,7 @@ func is_transitioning() -> bool:
 func advance(delta: float) -> void:
 	if not _transitioning:
 		return
-	_t = minf(1.0, _t + delta / maxf(transition_seconds, 0.001))
+	_t = minf(1.0, _t + delta / maxf(_transition_duration, 0.001))
 	var w: float = _t * _t * (3.0 - 2.0 * _t)
 	for key: String in _target.keys():
 		var a: Variant = _from.get(key, _target[key])

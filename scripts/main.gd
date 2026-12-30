@@ -28,6 +28,14 @@ var paused: bool = false
 var speed_score: SpeedScore
 var _service_cooldown: float = 0.0
 const PAINT_OPTIONS: Array[String] = ["e0653f", "3f7f86", "e2b04a", "b8bcbf", "2f3438", "b23a48"]
+const WEATHER_MODES: Array[String] = ["auto", "clear", "rain", "snow"]
+const ATMOSPHERE_MODES: Array[String] = ["auto", "morning", "golden", "overcast", "dusk", "night"]
+const AUTO_DAY_SECONDS: float = DriveAtmosphere.AUTO_DAY_SECONDS
+const AUTO_WEATHER_FADE: float = 6.0
+var _weather_auto: bool = false
+var _atmosphere_auto: bool = false
+var _auto_clock: float = 0.0
+var _auto_weather_target: String = ""
 var _in_puddle: bool = false
 var _brake_lights_on: bool = false
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -76,6 +84,11 @@ func _ready() -> void:
 	hud.mute_pressed.connect(toggle_mute)
 	hud.set_muted(Settings.muted)
 	hud.set_camera_mode(camera_rig.mode_id())
+	hud.weather_pressed.connect(cycle_weather)
+	hud.atmosphere_pressed.connect(cycle_atmosphere)
+	hud.car_pressed.connect(cycle_car)
+	hud.map_pressed.connect(cycle_map)
+	_refresh_hud_controls()
 	pause_menu.set_muted(Settings.muted)
 	pause_menu.resume_requested.connect(func() -> void: set_paused(false))
 	pause_menu.reset_road_requested.connect(_on_pause_reset_road)
@@ -105,6 +118,7 @@ func _preview_in_editor() -> void:
 	car.global_transform = world.spawn_transform()
 	hud.dismiss_intro()
 	start_menu.open(str(Settings.region_id), str(Settings.weather_preset), str(Settings.atmosphere_profile), str(Settings.car_style), str(Settings.map_id))
+	_refresh_hud_controls()
 	if camera_rig != null and camera_rig.get_node_or_null("EditorPreviewCamera") == null:
 		var preview_camera: Camera3D = Camera3D.new()
 		preview_camera.name = "EditorPreviewCamera"
@@ -128,6 +142,8 @@ func _setup_input_actions() -> void:
 	_define_action("toggle_mute", [KEY_M])
 	_define_action("cycle_weather", [KEY_F4])
 	_define_action("cycle_atmosphere", [KEY_F6])
+	_define_action("cycle_car", [KEY_F7])
+	_define_action("cycle_map", [KEY_F8])
 
 
 func _define_action(action: StringName, keys: Array) -> void:
@@ -176,8 +192,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("cycle_weather"):
 		cycle_weather()
+		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("cycle_atmosphere"):
 		cycle_atmosphere()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("cycle_car"):
+		cycle_car()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("cycle_map"):
+		cycle_map()
 		get_viewport().set_input_as_handled()
 
 
@@ -186,6 +209,7 @@ func _process(delta: float) -> void:
 		return
 	_read_driving_input()
 	world.stream_update(car.global_position, car.linear_velocity)
+	_update_auto_climate(delta)
 	_update_car_lights()
 	AudioManager.update_weather(weather.rain_level, weather.snow_level, delta)
 	AudioManager.update_drive(
@@ -206,6 +230,7 @@ func _process(delta: float) -> void:
 	hud.set_damage(damage.health)
 	hud.set_drift(drift.active, drift.pending, drift.multiplier)
 	hud.set_speed_combo(speed_score.active, speed_score.pending, speed_score.multiplier)
+	_refresh_hud_controls()
 	_update_puddle_sound()
 
 
@@ -344,23 +369,152 @@ func _on_start_requested(region: String, weather_preset: String, atmosphere_prof
 
 
 func _apply_choice(weather_preset: String, atmosphere_profile: String) -> void:
-	if atmosphere_profile != "" and world.atmosphere != null:
-		world.atmosphere.apply_profile(atmosphere_profile, true)
+	if atmosphere_profile != "":
+		set_atmosphere_mode(atmosphere_profile, true)
 	if weather_preset != "":
-		weather.set_weather(weather_preset, 1.0, 0.0, true)
+		set_weather_mode(weather_preset, true)
+	_refresh_hud_controls()
+
+
+func set_weather_mode(mode: String, instant: bool = false) -> void:
+	if not WEATHER_MODES.has(mode):
+		return
+	if mode == "auto":
+		_weather_auto = true
+		_auto_weather_target = ""
+		_sync_auto_weather(instant)
+	else:
+		_weather_auto = false
+		_auto_weather_target = ""
+		weather.set_weather(mode, 1.0, 0.0 if instant else 2.5, instant)
+	_refresh_hud_controls()
+
+
+func set_atmosphere_mode(mode: String, instant: bool = false) -> void:
+	if not ATMOSPHERE_MODES.has(mode) or world.atmosphere == null:
+		return
+	if mode == "auto":
+		_atmosphere_auto = true
+		world.atmosphere.set_auto(true, instant, _auto_clock)
+	else:
+		_atmosphere_auto = false
+		world.atmosphere.apply_profile(mode, instant)
+	_refresh_hud_controls()
+
+
+func _update_auto_climate(delta: float) -> void:
+	if not _weather_auto and not _atmosphere_auto:
+		return
+	_auto_clock = fposmod(_auto_clock + delta, AUTO_DAY_SECONDS)
+	if _atmosphere_auto and world.atmosphere != null:
+		world.atmosphere.set_auto_time(_auto_clock)
+	if _weather_auto:
+		_sync_auto_weather(false)
+
+
+func _sync_auto_weather(instant: bool) -> void:
+	var target: String = auto_weather_at(_auto_clock)
+	if target == _auto_weather_target and not instant:
+		return
+	_auto_weather_target = target
+	weather.set_weather(target, 1.0, 0.0 if instant else AUTO_WEATHER_FADE, instant)
+
+
+## Automatic weather over one day: clear through morning and golden hour,
+## rain at dusk, and the region default (snow in the mountains) at night.
+func auto_weather_at(time_seconds: float) -> String:
+	var phase: float = fposmod(time_seconds, AUTO_DAY_SECONDS) / AUTO_DAY_SECONDS
+	if phase < 0.5:
+		return "clear"
+	if phase < 0.75:
+		return "rain"
+	return DriveRegion.default_weather(world.region_id)
+
+
+func _weather_mode_string() -> String:
+	return "auto" if _weather_auto else weather.preset
+
+
+func _atmosphere_mode_string() -> String:
+	if _atmosphere_auto:
+		return "auto"
+	return world.atmosphere.current_profile if world.atmosphere != null else ""
+
+
+func _persist_climate() -> void:
+	Settings.set_world_choice(world.region_id, _weather_mode_string(), _atmosphere_mode_string(), world.infinite.map_id)
+
+
+func _refresh_hud_controls() -> void:
+	if hud == null or weather == null or world == null or world.atmosphere == null:
+		return
+	if Engine.is_editor_hint():
+		hud.set_weather_state(DriveRegion.default_weather(world.region_id))
+		hud.set_atmosphere_state(world.atmosphere.current_profile)
+		hud.set_car_state(Settings.car_style)
+		hud.set_map_state(DriveMap.resolve(str(Settings.map_id)))
+		return
+	if _weather_auto:
+		hud.set_weather_state("auto", weather.preset)
+	else:
+		hud.set_weather_state(weather.preset)
+	if _atmosphere_auto:
+		hud.set_atmosphere_state("auto", world.atmosphere.current_profile)
+	else:
+		hud.set_atmosphere_state(world.atmosphere.current_profile)
+	hud.set_car_state(Settings.car_style)
+	hud.set_map_state(world.infinite.map_id if world.infinite != null else DriveMap.DEFAULT_ID)
+
+
+func cycle_atmosphere_mode(step: int = 1) -> String:
+	var current: String = "auto" if _atmosphere_auto else _atmosphere_mode_string()
+	var index: int = ATMOSPHERE_MODES.find(current)
+	var next: String = ATMOSPHERE_MODES[(index + step + ATMOSPHERE_MODES.size()) % ATMOSPHERE_MODES.size()]
+	set_atmosphere_mode(next, false)
+	return next
 
 
 func cycle_atmosphere() -> void:
 	if world.atmosphere == null:
 		return
-	var profile: String = world.atmosphere.cycle_profile()
+	var profile: String = cycle_atmosphere_mode(1)
+	_persist_climate()
 	hud.show_toast(L10n.t("toast_atmosphere") % L10n.t("atm_%s" % profile))
+	AudioManager.play_ui()
+
+
+func cycle_weather_mode(step: int = 1) -> String:
+	var current: String = "auto" if _weather_auto else weather.preset
+	var index: int = WEATHER_MODES.find(current)
+	var next: String = WEATHER_MODES[(index + step + WEATHER_MODES.size()) % WEATHER_MODES.size()]
+	set_weather_mode(next, false)
+	return next
 
 
 func cycle_weather() -> void:
-	var next_preset: String = weather.cycle_preset(2.5)
+	var next_preset: String = cycle_weather_mode(1)
+	_persist_climate()
 	hud.show_toast(L10n.t("toast_weather") % L10n.t("weather_%s" % next_preset))
 	AudioManager.play_ui()
+
+
+func cycle_car() -> void:
+	var index: int = CarModel.STYLES.find(Settings.car_style)
+	var next_style: String = CarModel.STYLES[(index + 1) % CarModel.STYLES.size()]
+	Settings.set_car_style(next_style)
+	car.set_body_style_id(next_style)
+	damage.repair()
+	_refresh_hud_controls()
+	hud.show_toast(L10n.t("toast_car") % L10n.t("car_%s" % next_style))
+	AudioManager.play_ui()
+
+
+func cycle_map() -> void:
+	var current: String = world.infinite.map_id if world.infinite != null else DriveMap.DEFAULT_ID
+	var index: int = DriveMap.ORDER.find(current)
+	var next_map: String = DriveMap.ORDER[(index + 1) % DriveMap.ORDER.size()]
+	AudioManager.play_ui()
+	_on_start_requested(world.region_id, _weather_mode_string(), _atmosphere_mode_string(), Settings.car_style, next_map)
 
 
 ## User args: --weather=<clear|rain|snow> [--weather-strength=0..1] [--weather-snap].

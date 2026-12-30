@@ -6,6 +6,10 @@ extends Control
 signal pause_pressed
 signal camera_pressed
 signal mute_pressed
+signal weather_pressed
+signal atmosphere_pressed
+signal car_pressed
+signal map_pressed
 
 const TEXT_PRIMARY: Color = Color(0.98, 0.96, 0.92)
 const TEXT_SOFT: Color = Color(0.98, 0.96, 0.92, 0.72)
@@ -31,6 +35,14 @@ var _hint_label: Label
 var _toast_label: Label
 var _mute_button: Button
 var _camera_button: Button
+var _weather_button: Button
+var _atmosphere_button: Button
+var _car_button: Button
+var _map_button: Button
+var _weather_state_key: String = ""
+var _atmosphere_state_key: String = ""
+var _car_state_key: String = ""
+var _map_state_key: String = ""
 var _touch_root: Control
 var _intro: Control
 var _intro_visible: bool = true
@@ -60,6 +72,7 @@ func _ready() -> void:
 	_build_speed_combo()
 	_build_race()
 	_build_buttons()
+	_build_quick_controls()
 	_build_toast()
 	_build_hint()
 	_build_touch()
@@ -95,6 +108,8 @@ func _flat_button(text_value: String, min_size: Vector2, font_size: int = 18) ->
 		style.border_color = PANEL_EDGE if state != "pressed" else Color(1.0, 0.8, 0.45, 0.8)
 		style.set_border_width_all(1)
 		style.set_corner_radius_all(10)
+		style.content_margin_left = 10.0
+		style.content_margin_right = 10.0
 		button.add_theme_stylebox_override(state, style)
 	return button
 
@@ -215,6 +230,76 @@ func _build_buttons() -> void:
 	var pause_button: Button = _flat_button(L10n.t("hud_pause"), Vector2(84.0, 42.0))
 	pause_button.pressed.connect(func() -> void: pause_pressed.emit())
 	row.add_child(pause_button)
+
+
+func _build_quick_controls() -> void:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.anchor_left = 0.0
+	row.anchor_top = 0.0
+	row.anchor_right = 0.0
+	row.anchor_bottom = 0.0
+	row.offset_left = 16.0
+	row.offset_top = 14.0
+	row.offset_right = 760.0
+	row.offset_bottom = 54.0
+	row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	row.add_theme_constant_override("separation", 6)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(row)
+	_weather_button = _flat_button(L10n.t("hud_weather"), Vector2(0.0, 38.0), 15)
+	_weather_button.pressed.connect(func() -> void: weather_pressed.emit())
+	row.add_child(_weather_button)
+	_atmosphere_button = _flat_button(L10n.t("hud_time"), Vector2(0.0, 38.0), 15)
+	_atmosphere_button.pressed.connect(func() -> void: atmosphere_pressed.emit())
+	row.add_child(_atmosphere_button)
+	_car_button = _flat_button(L10n.t("hud_car"), Vector2(0.0, 38.0), 15)
+	_car_button.pressed.connect(func() -> void: car_pressed.emit())
+	row.add_child(_car_button)
+	_map_button = _flat_button(L10n.t("hud_map"), Vector2(0.0, 38.0), 15)
+	_map_button.pressed.connect(func() -> void: map_pressed.emit())
+	row.add_child(_map_button)
+
+
+func _quick_text(caption_key: String, mode: String, active: String, prefix: String) -> String:
+	if mode == "auto":
+		return "%s: %s · %s" % [L10n.t(caption_key), L10n.t("mode_auto"), L10n.t("%s_%s" % [prefix, active])]
+	return "%s: %s" % [L10n.t(caption_key), L10n.t("%s_%s" % [prefix, mode])]
+
+
+func set_weather_state(mode: String, active: String = "") -> void:
+	if _weather_button == null:
+		return
+	var shown: String = active if active != "" else mode
+	var key: String = "%s|%s" % [mode, shown]
+	if key == _weather_state_key:
+		return
+	_weather_state_key = key
+	_weather_button.text = _quick_text("hud_weather", mode, shown, "weather")
+
+
+func set_atmosphere_state(mode: String, active: String = "") -> void:
+	if _atmosphere_button == null:
+		return
+	var shown: String = active if active != "" else mode
+	var key: String = "%s|%s" % [mode, shown]
+	if key == _atmosphere_state_key:
+		return
+	_atmosphere_state_key = key
+	_atmosphere_button.text = _quick_text("hud_time", mode, shown, "atm")
+
+
+func set_car_state(car_id: String) -> void:
+	if _car_button == null or car_id == _car_state_key:
+		return
+	_car_state_key = car_id
+	_car_button.text = "%s: %s" % [L10n.t("hud_car"), L10n.t("car_%s" % car_id)]
+
+
+func set_map_state(map_id: String) -> void:
+	if _map_button == null or map_id == _map_state_key:
+		return
+	_map_state_key = map_id
+	_map_button.text = "%s: %s" % [L10n.t("hud_map"), L10n.t("map_%s" % map_id)]
 
 
 func _build_toast() -> void:
