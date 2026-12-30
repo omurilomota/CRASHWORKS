@@ -72,6 +72,8 @@ func _ready() -> void:
 	add_child(traffic)
 	traffic.process_mode = Node.PROCESS_MODE_PAUSABLE
 	traffic.setup(world, car)
+	traffic.event_announced.connect(_on_traffic_event_announced)
+	traffic.event_changed.connect(_on_traffic_event_changed)
 	camera_rig.setup(car, Settings.camera_index)
 	fx.setup(car, world)
 	weather.setup(world, car)
@@ -587,6 +589,17 @@ func _on_part_broken(part_id: String) -> void:
 	var part_name: String = L10n.t("part_%s" % part_id)
 	hud.show_toast(L10n.t("toast_part_lost") % part_name)
 	AudioManager.play_sfx("metal", -8.0, _rng.randf_range(0.85, 1.1))
+
+
+func _on_traffic_event_announced(_event_id: String, title: String, _seconds: float) -> void:
+	hud.show_toast(L10n.t("toast_event_soon") % title)
+
+
+func _on_traffic_event_changed(event_id: String, title: String, _duration: float) -> void:
+	if event_id == "":
+		hud.show_toast(L10n.t("toast_event_end"))
+	else:
+		hud.show_toast(L10n.t("toast_event_start") % title)
 
 
 func _on_car_collided(strength: float, world_position: Vector3, kind: String) -> void:

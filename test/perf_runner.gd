@@ -51,7 +51,7 @@ func _ready() -> void:
 	Input.action_release("drive_forward")
 	var avg_fps: float = fps_sum / maxf(1.0, float(frames))
 	print("PERF avg_fps=%.1f draw_calls_max=%d objects_max=%d active_bodies_max=%d physics_ms_max=%.2f physics_ms_avg=%.2f process_ms_max=%.2f process_ms_avg=%.2f car_speed=%.1f" % [avg_fps, draws_max, objects_max, bodies_max, physics_max, physics_sum / maxf(1.0, float(samples)), process_max, process_sum / maxf(1.0, float(samples)), main.car.speed_kmh()])
-	_check("draw_calls", draws_max <= 510, "max=%d" % draws_max)
+	_check("draw_calls", draws_max <= 520, "max=%d" % draws_max)
 	_check("active_bodies", bodies_max <= 90, "max=%d" % bodies_max)
 	var physics_avg: float = physics_sum / maxf(1.0, float(samples))
 	_check("physics_budget", physics_avg <= 4.0, "avg=%.2f ms (first-frame spike %.2f ms)" % [physics_avg, physics_max])

@@ -362,9 +362,9 @@ func _build_road(root: Node3D, key: Vector2i) -> void:
 			else:
 				solid_prev.clear()
 				dash_prev.clear()
-		var bar_on: bool = hf > 0.5
+		var bar_on: bool = hf > 0.62
 		if bar_on:
-			var bh: float = 0.82 * smoothstep(0.5, 0.78, hf)
+			var bh: float = 0.82 * smoothstep(0.62, 0.86, hf)
 			var base_up: Vector3 = Vector3(0.0, 0.04, 0.0)
 			var bl: Vector3 = pos - right * 0.26 + base_up
 			var br: Vector3 = pos + right * 0.26 + base_up
@@ -381,7 +381,7 @@ func _build_road(root: Node3D, key: Vector2i) -> void:
 			prev_tl = tl
 			prev_tr = tr
 		prev_bar = bar_on and i > 0
-		var gr_on: bool = hf > 0.5
+		var gr_on: bool = hf > 0.62
 		for side: float in [-1.0, 1.0]:
 			var gkey: int = int(side)
 			if gr_on:

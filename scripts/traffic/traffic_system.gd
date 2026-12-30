@@ -78,6 +78,8 @@ const F1_GAP_SCALE: float = 0.7
 const F1_SHELL_SCALE: Vector3 = Vector3(1.12, 0.84, 1.08)
 const F1_SHELL_OFFSET: Vector3 = Vector3(0.0, -0.09, 0.0)
 const DRIFT_MAX_ANGLE: float = 0.42
+## Police cruiser livery used while the player is on the highway stretch.
+const POLICE_STYLE: Dictionary = {"style": CarModel.BodyStyle.COUPE, "paint": Color("f4f6f9"), "roof": Color("171b23")}
 const DRIFT_WOBBLE: float = 0.17
 const DRIFT_SWAY: float = 0.45
 const DRIFT_STEER: float = 0.7
@@ -115,6 +117,9 @@ var _cruise_scale: float = 1.0
 var _lanes: int = 1
 var _lane_width: float = 3.4
 var _paint: StandardMaterial3D = null
+var _police_mesh_res: ArrayMesh = null
+var _blink: float = 0.0
+var _police_profile: bool = false
 var _style_meshes: Dictionary = {}
 var _f1_meshes: Dictionary = {}
 var _wheel_mesh: ArrayMesh = null
@@ -146,6 +151,8 @@ class TrafficCar:
 	var drift_phase: float = 0.0
 	var drift_angle: float = 0.0
 	var drift_side: float = 0.0
+	var police: bool = false
+	var light_bar: Node3D
 
 
 ## Spawns `count` cars on the loop, the first START_GAP ahead of the player.
@@ -172,6 +179,7 @@ func setup(world: DriveWorld, player: DriveCar, count: int = 4) -> void:
 		profile = infinite.get("map_profile") as Dictionary
 	count = int(profile.get("traffic", count))
 	_cruise_scale = float(profile.get("cruise", CRUISE_SPEED)) / CRUISE_SPEED
+	_police_profile = bool(profile.get("police_traffic", false))
 	_lanes = maxi(1, int(profile.get("lanes", 1)))
 	_lane_width = float(profile.get("lane_width", 3.4))
 	var origin: float = 0.0
@@ -253,8 +261,16 @@ func _physics_process(delta: float) -> void:
 			if absf(float(coord["lateral"]) - LANE_OFFSET) <= PLAYER_LANE_REACH:
 				player_s = player_z
 				player_in_lane = true
+	_blink += delta
+	var police_here: bool = _police_wanted(player_z)
 	for i: int in range(_cars.size()):
 		var car: TrafficCar = _cars[i]
+		if i == 0:
+			_set_police(car, police_here)
+		if car.police and car.light_bar != null:
+			var flash: bool = int(_blink * 5.0) % 2 == 0
+			(car.light_bar.get_child(0) as Node3D).visible = flash
+			(car.light_bar.get_child(1) as Node3D).visible = not flash
 		# Cars ahead cruise at their own speed so the player catches up to them;
 		# cars behind keep pace and get a boost to rejoin.
 		var cruise: float = car.cruise * speed_scale
@@ -441,6 +457,7 @@ func _build_car(index: int, car: TrafficCar) -> void:
 		body.add_child(wheel)
 		car.wheels.append(wheel)
 	_build_fast_kit(body, car)
+	_build_light_bar(body, car)
 	_build_event_fx(body, car)
 	car.body = body
 	add_child(body)
@@ -481,13 +498,15 @@ func _apply_event(event_id: String) -> void:
 	var drift: bool = event_id == TrafficEventDirector.DRIFT
 	for car: TrafficCar in _cars:
 		if car.shell != null:
-			car.shell.mesh = _f1_mesh(car.variant) if f1 else _style_mesh(car.variant)
+			car.shell.mesh = _f1_mesh(car.variant) if f1 else (_police_mesh() if car.police else _style_mesh(car.variant))
 			car.shell.scale = F1_SHELL_SCALE if f1 else Vector3.ONE
 			car.shell.position = F1_SHELL_OFFSET if f1 else Vector3.ZERO
 		if car.wing != null:
 			car.wing.visible = f1
 		if car.splitter != null:
 			car.splitter.visible = f1
+		if car.light_bar != null:
+			car.light_bar.visible = car.police and not f1
 		_configure_event_fx(car, event_id if f1 or drift else "")
 		if not drift:
 			car.drift_angle = 0.0
@@ -522,6 +541,66 @@ func _build_fast_kit(body: RigidBody3D, car: TrafficCar) -> void:
 	splitter.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	body.add_child(splitter)
 	car.splitter = splitter
+
+
+## Roof light bar for the police cruiser (red/blue pair, unlit so it reads at night).
+func _build_light_bar(body: RigidBody3D, car: TrafficCar) -> void:
+	var bar: Node3D = Node3D.new()
+	bar.name = "LightBar"
+	bar.visible = false
+	var box: BoxMesh = BoxMesh.new()
+	box.size = Vector3(0.3, 0.09, 0.16)
+	var red: StandardMaterial3D = StandardMaterial3D.new()
+	red.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	red.albedo_color = Color("ff2a2a")
+	var blue: StandardMaterial3D = StandardMaterial3D.new()
+	blue.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	blue.albedo_color = Color("2f6bff")
+	var roof: float = 1.42
+	if car.shell != null and car.shell.mesh != null:
+		var aabb: AABB = car.shell.mesh.get_aabb()
+		roof = aabb.position.y + aabb.size.y + 0.05
+		bar.position = Vector3(0.0, roof, aabb.get_center().z - 0.1)
+	for k: int in range(2):
+		var mesh: MeshInstance3D = MeshInstance3D.new()
+		mesh.name = "Blue" if k == 1 else "Red"
+		mesh.mesh = box
+		mesh.material_override = blue if k == 1 else red
+		mesh.position = Vector3(0.17 if k == 1 else -0.17, 0.0, 0.0)
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		bar.add_child(mesh)
+	body.add_child(bar)
+	car.light_bar = bar
+
+
+func _police_mesh() -> ArrayMesh:
+	if _police_mesh_res == null:
+		_police_mesh_res = _bake_style(POLICE_STYLE)
+	return _police_mesh_res
+
+
+## True when the map asks for police traffic or the player is inside the highway stretch.
+func _police_wanted(player_z: float) -> bool:
+	if _police_profile:
+		return true
+	var infinite: Variant = _world.get("infinite") if _world != null else null
+	if infinite == null or not infinite.has_method("highway_factor"):
+		return false
+	return float(infinite.call("highway_factor", player_z)) > 0.5
+
+
+func _set_police(car: TrafficCar, on: bool) -> void:
+	if car.police == on:
+		return
+	car.police = on
+	if car.shell != null and current_event != TrafficEventDirector.F1:
+		car.shell.mesh = _police_mesh() if on else _style_mesh(car.variant)
+	if car.light_bar != null:
+		car.light_bar.visible = on and current_event != TrafficEventDirector.F1
+	if on:
+		car.cruise = CRUISE_SPEED * _cruise_scale * SPEED_TRIM[car.index % SPEED_TRIM.size()] * 1.12
+	else:
+		car.cruise = CRUISE_SPEED * _cruise_scale * SPEED_TRIM[car.index % SPEED_TRIM.size()]
 
 
 func _build_event_fx(body: RigidBody3D, car: TrafficCar) -> void:
