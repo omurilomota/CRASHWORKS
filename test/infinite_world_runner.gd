@@ -99,6 +99,14 @@ func _run_streaming() -> void:
 			if not world.is_chunk_loaded(Vector2i(dx, dz)):
 				all_inside = false
 	_check("ring_covers_radius", all_inside, "5x5 complete")
+	# Travelling along +z pre-builds the strip one ring ahead, never behind.
+	for i: int in range(20):
+		world.stream_update(Vector3(0.0, 0.0, 0.0), Vector3(0.0, 0.0, 1.0))
+	_check("travel_strip_ahead", world.is_chunk_loaded(Vector2i(0, 3)) and world.is_chunk_loaded(Vector2i(0, -2)) and not world.is_chunk_loaded(Vector2i(0, -3)), "ahead=%s behind=%s loaded=%d" % [str(world.is_chunk_loaded(Vector2i(0, 3))), str(world.is_chunk_loaded(Vector2i(0, -3))), world.loaded_chunk_count()])
+	_check("travel_strip_budget", world.loaded_chunk_count() <= 35, "loaded=%d" % world.loaded_chunk_count())
+	for i: int in range(20):
+		world.stream_update(Vector3(0.0, 0.0, 0.0))
+	_check("still_ring_without_travel", world.loaded_chunk_count() == 25 and not world.is_chunk_loaded(Vector2i(0, 3)), "loaded=%d" % world.loaded_chunk_count())
 	var chunk: Node3D = world.chunk_node(Vector2i(0, 0))
 	_check("chunk_children", chunk != null and chunk.get_node_or_null("Terrain") != null and chunk.get_node_or_null("TerrainBody") != null and chunk.get_node_or_null("RoadDeck") != null and chunk.get_node_or_null("RoadBody") != null, "terrain+road present")
 	var terrain: MeshInstance3D = chunk.get_node("Terrain") as MeshInstance3D
