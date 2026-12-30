@@ -345,7 +345,7 @@ static func _bake_wheel(entries: Array[Dictionary], group: Array, fit: Transform
 				var i0: int = indices[k]
 				var i1: int = indices[k + 1]
 				var i2: int = indices[k + 2]
-				var offset: Vector3 = fit.basis * center
+				var offset: Vector3 = fit * center
 				var p0: Vector3 = (xform * verts[i0]) - offset
 				var p1: Vector3 = (xform * verts[i1]) - offset
 				var p2: Vector3 = (xform * verts[i2]) - offset

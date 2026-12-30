@@ -1,9 +1,9 @@
-# VALIDATION — OPEN DRIVE 0.5.0
+# VALIDATION — OPEN DRIVE 0.6.0
 
 Ambiente da validação: Windows x86_64, Godot **4.8.stable.official.6b1d9928d**,
 templates Web 4.8 instalados, Node 24, Chrome instalado, Python 3.14.
 
-## O que foi executado (rodada final, release/0.5.0)
+## O que foi executado (rodada final, 0.6.0)
 
 | Verificação | Comando | Resultado |
 | --- | --- | --- |
@@ -26,11 +26,12 @@ templates Web 4.8 instalados, Node 24, Chrome instalado, Python 3.14.
 | Deslize (combo, multiplicador, banco, recorde, HUD) | `test/drift_runner.tscn` | `DRIFT_FAILURES=0` (24 checks) |
 | Pesquisa do mundo infinito (bench headless) | `test/bench_infinite_headless.tscn` | `INFINITE_BENCH_FAILURES=0` (45 checks) |
 | Bench em janela do mundo infinito | `godot --path . --resolution 1280x720 test/bench_infinite_window.tscn` | `BENCH_FAILURES=0` — 100 FPS, 49 draws (7×7), 37 draws em streaming, 6,2 µs/raycast, pior frame de trabalho 6,30 ms |
-| Desempenho em janela real (1280×720, jogo completo) | `godot --path . --resolution 1280x720 test/perf_runner.tscn` | `PERF_FAILURES=0` — 100,1 FPS, máx. 423 draw calls (orçamento 440), 873 objetos, 13 corpos ativos, física média 1,06 ms (máx. 14,12 ms no primeiro frame) |
+| Desempenho em janela real (1280×720, jogo completo) | `godot --path . --resolution 1280x720 test/perf_runner.tscn` | `PERF_FAILURES=0` — 102,5 FPS, máx. 452 draw calls (orçamento 470), 931 objetos, 13 corpos ativos, física média 2,77 ms |
 | Marcos, vilas e fazendas (layout, bioma, colisão, janelas, determinismo) | `test/landmark_runner.tscn` | `LANDMARK_FAILURES=0` (11 checks) |
 | Turbo e sensação de direção (rampas de pedal, boost, barra, câmbio, retorno ao centro) | `test/boost_runner.tscn` | `BOOST_FAILURES=0` (10 checks) |
-| Capturas em janela real | `test/capture_runner.tscn -- --out=... --z=720` | 6 PNGs, 69 FPS, 306 draw calls, carro a 54,6 km/h, HUD de painel visível |
-| Checagens estáticas | `python tools/validate.py` | `VALIDATE_FAILURES=0 (checks=184)` |
+| Mapas (presets, menu, persistência) | `test/map_runner.tscn` | `MAP_FAILURES=0` (11 checks) |
+| Capturas em janela real | `test/capture_runner.tscn -- --out=...` | open: 74 FPS, 367 draws; dirt: 36 FPS, 284 draws (pista de terra sem faixas); highway: 51 FPS, 391 draws (pista larga, 12 carros) |
+| Checagens estáticas | `python tools/validate.py` | `VALIDATE_FAILURES=0 (checks=189)` |
 | Export Web release | `--export-release "Web" build/index.html` | `index.pck` (~911 KB), `index.wasm` (~30,5 MB) |
 | Navegador real | Chrome headless + CDP (`web_check.mjs`) contra `tools/serve_web.py` | WebGL2 Compatibility; 0 exceções; menu (4 seletores), direção, câmera, resize 900×600, pausa e reset |
 | Export Windows | `--export-release "Windows Desktop" build/windows/open_drive.exe` | executável único (~100 MB) gerado |
@@ -111,6 +112,32 @@ combo soma sem repetir o aviso de recorde; colisão encurta a janela de graça.
 - **Draw calls**: 343 (0.4.0) → 423 com carros detalhados, HUD de painel e
   marcos; orçamento do `perf_runner` subiu de 420 para 440, ainda a 100 FPS.
 
+### Números da 0.6.0 (carros, mapas, áudio, HUD, terreno)
+
+- **Carros**: cupê (Challenger), picape (L200) e hatch (Sports Hatchback) assados
+  por `ArtistKit` com 11k/2,9k/33k triângulos; `car_model_runner` e
+  `car_styles_runner` passam com os novos limites de pegada (comprimento até
+  5,8 m) e orçamento de 30 superfícies por carro; van permanece Kenney.
+- **Dano**: portas, capô e tampa traseira soltam em 80/70/60/40 de saúde como
+  destroços físicos (limite de 4 destroços vivos), `dent_at` amassa a lataria
+  em volta do impacto e `R` restaura malha e peças — `damage_runner` cobre tudo.
+- **Mapas**: `DriveMap` define largura da pista, superfície, faixas, densidade
+  e velocidade de cruzeiro do trânsito; estrada aberta 3,6 m de meia-largura
+  com 4 carros, rodovia 6,4 m com 12 carros em 2 faixas a 16,5 m/s, terra 3,3 m
+  sem faixas com 2 carros.
+- **Áudio**: `ambient_loop.wav` regravado a partir do vento suave CC0 (sem
+  pássaros); pitch do motor mistura rpm, velocidade e queda de marcha.
+- **Terreno**: shader com 4 oitavas de ruído no chão (captura `terrain_2.png`).
+- **Trânsito**: reciclagem apenas atrás do jogador (300 m) e alcance de
+  reciclagem à frente de 900 m, com perseguição até 31 m/s.
+
+### Evidências visuais (0.6.0)
+
+- `~/.capy/work/car6/shot_00_coupe_rear.png`, `shot_01_coupe_side.png`,
+  `shot_02_pickup_rear.png`, `w_01_pickup_side.png` — carros de artista no estúdio.
+- `~/.capy/work/maps6/dirt_2.png`, `highway_2.png`, `terrain_2.png` — mapas de
+  terra e rodovia lotada, e o terreno com detalhe.
+
 ### Evidências visuais (0.5.0)
 
 - `~/.capy/work/landmarks6/shot_1.png` — vale com carro, estrada e HUD de
@@ -143,10 +170,12 @@ combo soma sem repetir o aviso de recorde; colisão encurta a janela de graça.
 - **Firefox e Safari**: não testados. Só Chrome/Edge (Chromium) local.
 - `test/capture_runner`, `test/atmosphere_capture_runner`, `test/car_showcase_runner`,
   `test/bench_infinite_window` e `test/perf_runner` exigem janela.
-- **Modelos dos carros**: continuam sendo o Kenney Car Kit (CC0) com peças
-  procedurais extras; um modelo procedural próprio foi tentado e rejeitado na
-  revisão visual, e GLBs CC-BY de terceiros foram baixados mas não integrados
-  nesta versão (escala, materiais e nomes de rodas diferentes por modelo).
+- **Modelos dos carros**: cupê, picape e hatch vêm de GLBs CC-BY 3.0 de
+  terceiros (ver créditos e a observação de marca no `CREDITS.md`); a van segue
+  no Kenney Car Kit. Os GLBs são reconhecíveis como veículos reais — para build
+  pública comercial vale reavaliar a política de marca.
+- **Amassado**: é deslocamento de vértices na malha do artista (não há física
+  de deformação nem troca de painéis além das portas/capô/tampa).
 - **Marcos**: são caixas e telhados low-poly com janelas e colisão; não têm
   interior, LOD ou variação de telhado além do sorteio por sítio.
 - **Nuvens**: tile de 1600 m com deriva e fade no wrap; não há oclusão

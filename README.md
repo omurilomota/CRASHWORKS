@@ -7,8 +7,30 @@ uma estrada que **não termina**, com trânsito leve, sem disputa, sem contratos
 sem progressão. Bater forte quebra o carro, mas **R** conserta e devolve à pista.
 Deslizar de lado rende pontos de deslize, sem punição.
 
-## O que há no jogo (0.5.0)
+## O que há no jogo (0.6.0)
 
+- **Carros de artista (CC-BY 3.0)** para cupê, picape e hatch (Challenger do
+  Grzybek, L200 do Muhammad Reyhan, Sports Hatchback do ReppenThe303, via Poly
+  Pizza) refeitos por `scripts/drive/artist_kit.gd` nos entre-eixos, bitola e
+  raio de roda do jogo, com a pintura trocável e créditos no `CREDITS.md`; a van
+  segue no Kenney Car Kit (CC0).
+- **Amassado e painéis que soltam**: cada batida empurra os vértices da
+  lataria para dentro em volta do impacto e regenera as normais; portas, capô e
+  tampa traseira viram destroços físicos em limiares de saúde, e **R** devolve
+  tudo (malha e peças).
+- **Três mapas** no menu inicial: **Estrada aberta** (padrão), **Rodovia
+  lotada** (pista de 12,8 m, 12 carros em duas faixas, cruzeiro mais rápido) e
+  **Estrada de terra** (pista sem faixas, chão de terra, menos trânsito). Também
+  por `--map=<open|highway|dirt>`.
+- **Trânsito sem nascer na frente**: quem fica para trás acelera para alcançar
+  em vez de reaparecer à frente da câmera.
+- **Motor e ambiente**: rotação casada com a velocidade e com a troca de
+  marchas (com queda de pitch no câmbio), e o leito de ambiente sem pássaros
+  (vento suave CC0).
+- **Painel de corrida redesenhado**: arco de rotações com ponteiro, velocidade
+  no centro, marcha em pílula separada e barra TURBO com legenda.
+- **Terreno com detalhe**: shader de chão com ruído macro/médio/fino, variação
+  de cor, roughness e relevo falso, para o chão sair do aspecto de plástico.
 - **Streaming sem pop-in**: os chunks são montados à frente do trajeto (faixa
   de 3 chunks na direção em que você está dirigindo, pontuada pelo ângulo de
   câmera), a camada de nuvens cobre 1,6 km e faz *wrap* com deriva e fade em
@@ -135,6 +157,7 @@ godot --headless --path . test/damage_runner.tscn
 godot --headless --path . test/drift_runner.tscn
 godot --headless --path . test/landmark_runner.tscn
 godot --headless --path . test/boost_runner.tscn
+godot --headless --path . test/map_runner.tscn
 godot --headless --path . test/bench_infinite_headless.tscn
 
 # Probes que precisam de janela real

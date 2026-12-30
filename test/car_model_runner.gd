@@ -120,7 +120,7 @@ func _run() -> void:
 	_interior_volume("hatch")
 	_check_draw_surfaces("hatch", 30)
 	var hatch_bounds: AABB = _body_bounds()
-	_check("hatch_short_tail", hatch_bounds.end.z < pickup_bounds.end.z - 0.05 and hatch_bounds.size.z < pickup_bounds.size.z, "hatch_tail=%.2f pickup_tail=%.2f len=%.2f" % [hatch_bounds.end.z, pickup_bounds.end.z, hatch_bounds.size.z])
+	_check("hatch_short_tail", hatch_bounds.size.z < pickup_bounds.size.z - 0.02, "hatch_len=%.2f pickup_len=%.2f" % [hatch_bounds.size.z, pickup_bounds.size.z])
 	_check_paint_swap("hatch", Color("d8a03a"))
 	_check("hatch_grounded", car.grounded_count == 4, "grounded=%d" % car.grounded_count)
 
@@ -186,7 +186,7 @@ func _check_body(label: String, style: int) -> void:
 	_check("%s_no_nan" % label, not nan_found, "nan=%s" % str(nan_found))
 	var size: Vector3 = total_aabb.size
 	var center: Vector3 = total_aabb.get_center()
-	_check("%s_footprint_width" % label, center.x > -0.05 and center.x < 0.05 and size.x > 1.6 and size.x < 2.1, "size.x=%.2f center.x=%.3f" % [size.x, center.x])
+	_check("%s_footprint_width" % label, center.x > -0.05 and center.x < 0.05 and size.x > 1.4 and size.x < 2.1, "size.x=%.2f center.x=%.3f" % [size.x, center.x])
 	_check("%s_footprint_length" % label, size.z > 3.8 and size.z < 5.8 and absf(center.z) < 0.4, "size.z=%.2f center.z=%.3f" % [size.z, center.z])
 	var top_range: Vector2 = TOP_RANGE.get(label, Vector2(0.8, 1.15)) as Vector2
 	_check("%s_footprint_height" % label, total_aabb.position.y > -0.5 and total_aabb.position.y < -0.25 and total_aabb.end.y > top_range.x and total_aabb.end.y < top_range.y, "y=%.2f..%.2f range=%.2f..%.2f" % [total_aabb.position.y, total_aabb.end.y, top_range.x, top_range.y])

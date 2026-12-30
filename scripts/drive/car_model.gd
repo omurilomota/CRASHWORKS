@@ -68,6 +68,7 @@ var _built: bool = false
 var _detached: Dictionary = {}
 var _dent_base: Array = []
 var _dent_arrays: Array = []
+var _dent_mesh_arrays: Array = []
 var _dent_materials: Array = []
 
 
@@ -541,14 +542,18 @@ func _build_wheels() -> void:
 		spinner.add_child(tire)
 		_wheel_roots.append(root)
 		_wheel_spinners.append(spinner)
-	if body_style == BodyStyle.PICKUP and not _is_artist():
+	if body_style == BodyStyle.PICKUP:
 		var spare_batches: Dictionary = (_kit.get("wheel_left", {}) as Dictionary).duplicate()
 		spare_batches.erase("rim_dark")
 		var spare: MeshInstance3D = MeshInstance3D.new()
 		spare.name = "SpareTire"
 		spare.mesh = _wheel_mesh(spare_batches)
-		spare.position = Vector3(-0.22, _body_bounds.position.y + 0.90, _glass_bounds.end.z + 0.48)
-		spare.rotation.z = deg_to_rad(90.0)
+		if _is_artist():
+			spare.position = Vector3(-0.15, _body_bounds.position.y + 0.62, _body_bounds.end.z - 0.95)
+			spare.rotation.x = deg_to_rad(90.0)
+		else:
+			spare.position = Vector3(-0.22, _body_bounds.position.y + 0.90, _glass_bounds.end.z + 0.48)
+			spare.rotation.z = deg_to_rad(90.0)
 		add_child(spare)
 
 
@@ -801,12 +806,13 @@ func dent_at(world_point: Vector3, strength: float, radius: float = 1.05) -> voi
 			_dent_base.append(body.mesh.surface_get_arrays(s))
 			_dent_materials.append(body.mesh.surface_get_material(s))
 			_dent_arrays.append(null)
+			_dent_mesh_arrays.append(null)
 	var depth: float = clampf(strength, 0.0, 1.0) * 0.14
 	var changed: bool = false
 	for s: int in range(body.mesh.get_surface_count()):
-		var cached: Array = _dent_arrays[s] if _dent_arrays[s] != null else (_dent_base[s] as Array).duplicate(true)
-		var verts: PackedVector3Array = cached[Mesh.ARRAY_VERTEX] as PackedVector3Array
-		var normals: PackedVector3Array = cached[Mesh.ARRAY_NORMAL] as PackedVector3Array if cached[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
+		var base: Array = _dent_base[s] as Array
+		var source_normals: PackedVector3Array = base[Mesh.ARRAY_NORMAL] as PackedVector3Array if base[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
+		var verts: PackedVector3Array = _dent_arrays[s] as PackedVector3Array if _dent_arrays[s] != null else base[Mesh.ARRAY_VERTEX] as PackedVector3Array
 		var box: AABB = _verts_box(verts)
 		if box.grow(radius + depth).has_point(local_point) == false:
 			continue
@@ -814,33 +820,32 @@ func dent_at(world_point: Vector3, strength: float, radius: float = 1.05) -> voi
 			var dist: float = verts[i].distance_to(local_point)
 			if dist < radius:
 				var falloff: float = 1.0 - dist / radius
-				var push: Vector3 = (normals[i] if i < normals.size() else Vector3.UP) * (-depth * falloff * falloff)
+				var push: Vector3 = (source_normals[i] if i < source_normals.size() else Vector3.UP) * (-depth * falloff * falloff)
 				verts[i] += push
-		cached[Mesh.ARRAY_VERTEX] = verts
-		_dent_arrays[s] = _recomputed(cached)
+		_dent_arrays[s] = verts
+		_dent_mesh_arrays[s] = _recomputed(base, verts)
 		changed = true
 	if changed:
 		_apply_dent_mesh(body)
 
 
-func _recomputed(arrays: Array) -> Array:
+func _recomputed(base: Array, verts: PackedVector3Array) -> Array:
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array
 	for v: Vector3 in verts:
 		st.add_vertex(v)
-	st.index()
+	var indices: PackedInt32Array = base[Mesh.ARRAY_INDEX] as PackedInt32Array if base[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+	for idx: int in range(indices.size()):
+		st.add_index(indices[idx])
 	st.generate_normals()
 	var mesh: ArrayMesh = st.commit()
-	var out: Array = mesh.surface_get_arrays(0)
-	out[Mesh.ARRAY_TEX_UV] = arrays[Mesh.ARRAY_TEX_UV]
-	return out
+	return mesh.surface_get_arrays(0)
 
 
 func _apply_dent_mesh(body: MeshInstance3D) -> void:
 	var mesh: ArrayMesh = ArrayMesh.new()
-	for s: int in range(_dent_arrays.size()):
-		var arrays: Array = _dent_arrays[s] if _dent_arrays[s] != null else (_dent_base[s] as Array)
+	for s: int in range(_dent_base.size()):
+		var arrays: Array = _dent_mesh_arrays[s] as Array if _dent_mesh_arrays[s] != null else (_dent_base[s] as Array)
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		mesh.surface_set_material(s, _dent_materials[s] as Material)
 	body.mesh = mesh
@@ -849,6 +854,7 @@ func _apply_dent_mesh(body: MeshInstance3D) -> void:
 func _repair_dents() -> void:
 	_dent_base.clear()
 	_dent_arrays.clear()
+	_dent_mesh_arrays.clear()
 	_dent_materials.clear()
 
 

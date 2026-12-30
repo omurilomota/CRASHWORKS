@@ -37,6 +37,8 @@ REQUIRED = [
     "scripts/world/infinite/chunk_builder.gd",
     "scripts/world/infinite/road_proxy.gd",
     "scripts/world/infinite/landmark_field.gd",
+    "scripts/world/map_presets.gd",
+    "scripts/drive/artist_kit.gd",
     "scripts/world/infinite/terrain_snow.gdshader",
     "scripts/world/region.gd",
     "scripts/drive/car_kit.gd",
@@ -91,6 +93,8 @@ REQUIRED = [
     "test/landmark_runner.tscn",
     "test/boost_runner.gd",
     "test/boost_runner.tscn",
+    "test/map_runner.gd",
+    "test/map_runner.tscn",
     "test/perf_runner.gd",
     "test/bench_infinite_headless.gd",
     "test/bench_infinite_headless.tscn",
@@ -231,7 +235,7 @@ def main() -> int:
         ok(f"audio_registered:{name}", name in audio_manager)
 
     # Runners print a failures counter and use exit codes.
-    for runner in ["car_runner", "car_model_runner", "world_runner", "infinite_world_runner", "infinite_probe_runner", "drive_runner", "props_runner", "audio_runner", "atmosphere_runner", "weather_runner", "region_runner", "car_styles_runner", "traffic_runner", "physics_runner", "damage_runner", "drift_runner", "landmark_runner", "boost_runner", "perf_runner", "bench_infinite_headless", "bench_infinite_window"]:
+    for runner in ["car_runner", "car_model_runner", "world_runner", "infinite_world_runner", "infinite_probe_runner", "drive_runner", "props_runner", "audio_runner", "atmosphere_runner", "weather_runner", "region_runner", "car_styles_runner", "traffic_runner", "physics_runner", "damage_runner", "drift_runner", "landmark_runner", "boost_runner", "map_runner", "perf_runner", "bench_infinite_headless", "bench_infinite_window"]:
         text = read(f"test/{runner}.gd")
         ok(f"runner:{runner}", "FAILURES=" in text and "quit(" in text)
 
