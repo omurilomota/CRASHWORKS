@@ -38,6 +38,7 @@ REQUIRED = [
     "scripts/drive/damage.gd",
     "scripts/traffic/traffic_system.gd",
     "scripts/world/props.gd",
+    "scripts/world/infinite_field.gd",
     "scripts/fx/drive_fx.gd",
     "scripts/weather/weather_system.gd",
     "scripts/ui/hud.gd",
@@ -69,7 +70,14 @@ REQUIRED = [
     "test/damage_runner.gd",
     "test/damage_runner.tscn",
     "test/perf_runner.gd",
+    "test/bench_infinite_headless.gd",
+    "test/bench_infinite_headless.tscn",
+    "test/bench_infinite_window.gd",
+    "test/bench_infinite_window.tscn",
+    "test/bench_infinite_capture.gd",
+    "test/bench_infinite_capture.tscn",
     "test/capture_runner.gd",
+    "docs/research/infinite-world.md",
     "tools/generate_audio.py",
     "tools/serve_web.py",
     "README.md",
@@ -201,9 +209,16 @@ def main() -> int:
         ok(f"audio_registered:{name}", name in audio_manager)
 
     # Runners print a failures counter and use exit codes.
-    for runner in ["car_runner", "car_model_runner", "world_runner", "drive_runner", "props_runner", "audio_runner", "atmosphere_runner", "weather_runner", "region_runner", "car_styles_runner", "traffic_runner", "physics_runner", "damage_runner", "perf_runner"]:
+    for runner in ["car_runner", "car_model_runner", "world_runner", "drive_runner", "props_runner", "audio_runner", "atmosphere_runner", "weather_runner", "region_runner", "car_styles_runner", "traffic_runner", "physics_runner", "damage_runner", "perf_runner", "bench_infinite_headless", "bench_infinite_window"]:
         text = read(f"test/{runner}.gd")
         ok(f"runner:{runner}", "FAILURES=" in text and "quit(" in text)
+
+    infinite_field = read("scripts/world/infinite_field.gd")
+    ok("infinite_fastnoise", "FastNoiseLite" in infinite_field and "_value_noise" in infinite_field)
+    ok("infinite_seam_halo", "halo" in infinite_field and "diagonal" in infinite_field)
+    ok("infinite_heightmap_collider", "HeightMapShape3D" in infinite_field)
+    research = read("docs/research/infinite-world.md")
+    ok("infinite_research_numbers", "INFINITE_BENCH_FAILURES" in read("test/bench_infinite_headless.gd") and "fast_value_noise" in research and "HeightMapShape3D" in research)
 
     # Atmosphere profiles: named looks and the smooth-apply entry point.
     atmosphere = read("scripts/world/atmosphere.gd")
