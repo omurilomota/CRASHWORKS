@@ -47,20 +47,34 @@ func _ground(x: float, z: float, lift: float = 0.0) -> Vector3:
 	return Vector3(x, world.terrain_height(x, z) + lift, z)
 
 
+## Road-relative placement frame: `dz` metres ahead of the spawn along the
+## analytic road, `lateral` metres to the right of its center. `road` sits on
+## the asphalt deck, `ground` snaps to the terrain, `angle` follows the road.
+func _road_frame(dz: float, lateral: float) -> Dictionary:
+	var point: Dictionary = world.infinite.road_point(world.spawn_z + dz)
+	var pos: Vector3 = point["pos"] as Vector3
+	var right: Vector3 = point["right"] as Vector3
+	var tangent: Vector3 = point["tangent"] as Vector3
+	var xz: Vector3 = pos + right * lateral
+	return {
+		"road": Vector3(xz.x, pos.y, xz.z),
+		"ground": _ground(xz.x, xz.z),
+		"angle": atan2(tangent.x, tangent.z),
+	}
+
+
 func _build_puddles() -> void:
 	var spots: Array = [
-		[1, 0.23, 3.3, 1.9],
-		[1, 0.47, 2.7, 1.5],
-		[1, 0.71, 3.6, 1.8],
-		[0, 0.33, 2.9, 1.4],
-		[0, 0.56, 3.4, 1.7],
+		[22.0, 1.2, 3.3, 1.9],
+		[64.0, -1.3, 2.7, 1.5],
+		[108.0, 1.1, 3.6, 1.8],
+		[165.0, -1.2, 2.9, 1.4],
+		[230.0, 1.3, 3.4, 1.7],
 	]
 	for spot: Array in spots:
-		var sample: Dictionary = world.network.sample_at(int(spot[0]), float(spot[1]))
-		var pos: Vector3 = sample["pos"] as Vector3
-		var right: Vector3 = sample["right"] as Vector3
-		var tangent: Vector3 = right.cross(Vector3.UP).normalized()
-		var angle: float = atan2(tangent.x, tangent.z)
+		var frame: Dictionary = _road_frame(float(spot[0]), float(spot[1]))
+		var pos: Vector3 = frame["road"] as Vector3
+		var angle: float = float(frame["angle"])
 		var radii: Vector2 = Vector2(float(spot[2]), float(spot[3]))
 		_add_puddle_mesh(Vector3(pos.x, pos.y + 0.065, pos.z), radii, angle)
 		world.register_puddle(Vector3(pos.x, pos.y, pos.z), radii, angle)
@@ -132,27 +146,24 @@ func _spawn_prop(mesh: Mesh, shapes: Array, mass_value: float, pos: Vector3, yaw
 
 
 func _build_cones() -> void:
-	var pad_top: float = world.terrain_height(86.0, 142.0) + 0.17
-	for i: int in range(6):
-		var angle: float = TAU * float(i) / 6.0
-		var x: float = 86.0 + cos(angle) * 4.6
-		var z: float = 142.0 + sin(angle) * 3.6
-		_spawn_prop(_cone_mesh(), _cone_shapes(), 3.5, Vector3(x, pad_top, z), angle, "prop", "Cone_%d" % i)
-	# Slalom on the dirt trail.
+	var half: float = InfiniteRoadField.ROAD_HALF
+	# Slalom cones on the road ahead of the spawn.
 	for i: int in range(5):
-		var sample: Dictionary = world.network.sample_at(1, 0.30 + 0.028 * float(i))
-		var pos: Vector3 = sample["pos"] as Vector3
-		var right: Vector3 = sample["right"] as Vector3
-		var side: float = 1.3 if i % 2 == 0 else -1.3
-		var spot: Vector3 = pos + right * side
-		_spawn_prop(_cone_mesh(), _cone_shapes(), 3.5, Vector3(spot.x, world.terrain_height(spot.x, spot.z) + 0.05, spot.z), 0.0, "prop", "ConeTrail_%d" % i)
-	# Roadside pair near the spawn.
+		var side: float = 1.5 if i % 2 == 0 else -1.5
+		var frame: Dictionary = _road_frame(34.0 + 3.5 * float(i), side)
+		var spot: Vector3 = frame["road"] as Vector3
+		_spawn_prop(_cone_mesh(), _cone_shapes(), 3.5, Vector3(spot.x, spot.y + 0.04, spot.z), 0.0, "prop", "ConeSlalom_%d" % i)
+	# Roadside pair just past the spawn.
 	for i: int in range(2):
-		var sample: Dictionary = world.network.sample_at(0, 0.05 + 0.012 * float(i))
-		var pos: Vector3 = sample["pos"] as Vector3
-		var right: Vector3 = sample["right"] as Vector3
-		var spot: Vector3 = pos + right * (float(sample["half"]) - 0.6)
-		_spawn_prop(_cone_mesh(), _cone_shapes(), 3.5, Vector3(spot.x, world.terrain_height(spot.x, spot.z) + 0.1, spot.z), 0.0, "prop", "ConeRoad_%d" % i)
+		var frame: Dictionary = _road_frame(11.0 + 5.0 * float(i), half + 0.9)
+		var spot: Vector3 = frame["ground"] as Vector3
+		_spawn_prop(_cone_mesh(), _cone_shapes(), 3.5, Vector3(spot.x, spot.y + 0.06, spot.z), 0.0, "prop", "ConeRoad_%d" % i)
+	# Taper group further ahead, pinching the lane from both shoulders.
+	for i: int in range(5):
+		var side: float = 1.0 if i % 2 == 0 else -1.0
+		var frame: Dictionary = _road_frame(84.0 + 4.0 * float(i), side * (half - 0.7 - 0.35 * float(i)))
+		var spot: Vector3 = frame["road"] as Vector3
+		_spawn_prop(_cone_mesh(), _cone_shapes(), 3.5, Vector3(spot.x, spot.y + 0.04, spot.z), 0.0, "prop", "ConeTaper_%d" % i)
 
 
 func _cone_mesh() -> ArrayMesh:
@@ -173,12 +184,13 @@ func _cone_shapes() -> Array:
 
 func _build_barrels() -> void:
 	var spots: Array = [
-		Vector2(152.0, 141.0), Vector2(154.4, 143.2), Vector2(150.6, 144.4), Vector2(104.0, 118.0), Vector2(-66.0, 128.0),
+		[29.0, 6.8], [30.8, 8.1], [28.4, 9.0], [62.0, -7.6], [96.0, 7.3],
 	]
 	for i: int in range(spots.size()):
-		var spot: Vector2 = spots[i]
+		var frame: Dictionary = _road_frame(float(spots[i][0]), float(spots[i][1]))
+		var spot: Vector3 = frame["ground"] as Vector3
 		var body_color: Color = Color("3f7a8c") if i % 2 == 0 else Color("c2502f")
-		_spawn_prop(_barrel_mesh(body_color), _barrel_shapes(), 24.0, _ground(spot.x, spot.y, 0.05), float(i) * 0.7, "prop", "Barrel_%d" % i)
+		_spawn_prop(_barrel_mesh(body_color), _barrel_shapes(), 24.0, Vector3(spot.x, spot.y + 0.05, spot.z), float(i) * 0.7, "prop", "Barrel_%d" % i)
 
 
 func _barrel_mesh(body_color: Color) -> ArrayMesh:
@@ -200,11 +212,12 @@ func _barrel_shapes() -> Array:
 
 func _build_crates() -> void:
 	var spots: Array = [
-		Vector2(140.0, 146.0), Vector2(141.2, 148.0), Vector2(139.0, 149.4), Vector2(160.0, 146.0),
+		[44.0, -7.0], [45.2, -8.4], [43.2, -9.2], [72.0, 6.8],
 	]
 	for i: int in range(spots.size()):
-		var spot: Vector2 = spots[i]
-		_spawn_prop(_crate_mesh(), _crate_shapes(), 16.0, _ground(spot.x, spot.y, 0.45), float(i) * 0.9 + 0.2, "prop", "Crate_%d" % i)
+		var frame: Dictionary = _road_frame(float(spots[i][0]), float(spots[i][1]))
+		var spot: Vector3 = frame["ground"] as Vector3
+		_spawn_prop(_crate_mesh(), _crate_shapes(), 16.0, Vector3(spot.x, spot.y + 0.45, spot.z), float(i) * 0.9 + 0.2, "prop", "Crate_%d" % i)
 
 
 func _crate_mesh() -> ArrayMesh:
@@ -228,12 +241,13 @@ func _crate_shapes() -> Array:
 
 func _build_hay() -> void:
 	var spots: Array = [
-		[Vector2(154.0, 156.0), 0.2], [Vector2(156.4, 158.4), 1.4], [Vector2(158.0, 155.2), 2.2],
+		[58.0, 9.0, 0.2], [59.8, 10.4, 1.4], [61.0, 8.2, 2.2],
 	]
 	for i: int in range(spots.size()):
-		var spot: Vector2 = spots[i][0]
-		var yaw: float = float(spots[i][1])
-		_spawn_prop(_hay_mesh(), _hay_shapes(), 42.0, _ground(spot.x, spot.y, 0.72), yaw, "prop", "Hay_%d" % i)
+		var frame: Dictionary = _road_frame(float(spots[i][0]), float(spots[i][1]))
+		var spot: Vector3 = frame["ground"] as Vector3
+		var yaw: float = float(spots[i][2])
+		_spawn_prop(_hay_mesh(), _hay_shapes(), 42.0, Vector3(spot.x, spot.y + 0.72, spot.z), yaw, "prop", "Hay_%d" % i)
 
 
 func _hay_mesh() -> ArrayMesh:
@@ -254,12 +268,15 @@ func _hay_shapes() -> Array:
 
 
 func _build_barriers() -> void:
+	var half: float = InfiniteRoadField.ROAD_HALF
 	var spots: Array = [
-		[Vector2(73.0, 133.0), 0.6], [Vector2(101.0, 133.5), -0.5],
+		[18.0, half + 1.5], [18.0, -(half + 1.5)],
+		[140.0, half + 1.3], [140.0, -(half + 1.3)],
 	]
 	for i: int in range(spots.size()):
-		var spot: Vector2 = spots[i][0]
-		_spawn_prop(_barrier_mesh(), _barrier_shapes(), 14.0, _ground(spot.x, spot.y, 0.75), float(spots[i][1]), "prop", "Barrier_%d" % i)
+		var frame: Dictionary = _road_frame(float(spots[i][0]), float(spots[i][1]))
+		var spot: Vector3 = frame["ground"] as Vector3
+		_spawn_prop(_barrier_mesh(), _barrier_shapes(), 14.0, Vector3(spot.x, spot.y + 0.75, spot.z), float(frame["angle"]), "prop", "Barrier_%d" % i)
 
 
 func _barrier_mesh() -> ArrayMesh:

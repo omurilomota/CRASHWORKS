@@ -31,10 +31,18 @@ REQUIRED = [
     "scripts/world/atmosphere.gd",
     "scripts/world/color_grade.gd",
     "scripts/world/color_grade.gdshader",
-    "scripts/world/road_network.gd",
-    "scripts/world/scenery.gd",
-    "scripts/world/buildings.gd",
+    "scripts/world/infinite/infinite_world.gd",
+    "scripts/world/infinite/road_field.gd",
+    "scripts/world/infinite/biome_field.gd",
+    "scripts/world/infinite/chunk_builder.gd",
+    "scripts/world/infinite/road_proxy.gd",
     "scripts/world/region.gd",
+    "scripts/drive/car_kit.gd",
+    "models/cars/kenney/sedan-sports.glb",
+    "models/cars/kenney/hatchback-sports.glb",
+    "models/cars/kenney/van.glb",
+    "models/cars/kenney/truck.glb",
+    "models/cars/kenney/License.txt",
     "scripts/drive/damage.gd",
     "scripts/traffic/traffic_system.gd",
     "scripts/world/props.gd",
@@ -50,6 +58,10 @@ REQUIRED = [
     "test/car_model_runner.gd",
     "test/car_showcase_runner.gd",
     "test/world_runner.gd",
+    "test/infinite_world_runner.gd",
+    "test/infinite_world_runner.tscn",
+    "test/infinite_probe_runner.gd",
+    "test/infinite_probe_runner.tscn",
     "test/drive_runner.gd",
     "test/props_runner.gd",
     "test/audio_runner.gd",
@@ -209,7 +221,7 @@ def main() -> int:
         ok(f"audio_registered:{name}", name in audio_manager)
 
     # Runners print a failures counter and use exit codes.
-    for runner in ["car_runner", "car_model_runner", "world_runner", "drive_runner", "props_runner", "audio_runner", "atmosphere_runner", "weather_runner", "region_runner", "car_styles_runner", "traffic_runner", "physics_runner", "damage_runner", "perf_runner", "bench_infinite_headless", "bench_infinite_window"]:
+    for runner in ["car_runner", "car_model_runner", "world_runner", "infinite_world_runner", "infinite_probe_runner", "drive_runner", "props_runner", "audio_runner", "atmosphere_runner", "weather_runner", "region_runner", "car_styles_runner", "traffic_runner", "physics_runner", "damage_runner", "perf_runner", "bench_infinite_headless", "bench_infinite_window"]:
         text = read(f"test/{runner}.gd")
         ok(f"runner:{runner}", "FAILURES=" in text and "quit(" in text)
 
@@ -219,6 +231,12 @@ def main() -> int:
     ok("infinite_heightmap_collider", "HeightMapShape3D" in infinite_field)
     research = read("docs/research/infinite-world.md")
     ok("infinite_research_numbers", "INFINITE_BENCH_FAILURES" in read("test/bench_infinite_headless.gd") and "fast_value_noise" in research and "HeightMapShape3D" in research)
+    world_text = read("scripts/world/world.gd")
+    ok("infinite_world_wired", "InfiniteWorld.new()" in world_text and "InfiniteRoadProxy.new()" in world_text and "stream_update" in world_text)
+    ok("infinite_streaming_in_main", "stream_update(car.global_position)" in read("scripts/main.gd"))
+    ok("infinite_biomes_change", all(f'"{biome}"' in read("scripts/world/infinite/biome_field.gd") for biome in ["vale_sereno", "alta_montanha", "costa_dourada"]) and "biome_at(" in read("scripts/world/infinite/biome_field.gd"))
+    ok("infinite_cloud_layer", "CloudInstances" in world_text and "_place_clouds" in world_text)
+    ok("cars_use_car_kit", "CarKit" in read("scripts/drive/car_model.gd"))
 
     # Atmosphere profiles: named looks and the smooth-apply entry point.
     atmosphere = read("scripts/world/atmosphere.gd")

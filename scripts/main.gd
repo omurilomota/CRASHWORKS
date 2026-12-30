@@ -131,6 +131,7 @@ func _process(delta: float) -> void:
 	if paused:
 		return
 	_read_driving_input()
+	world.stream_update(car.global_position)
 	_update_car_lights()
 	AudioManager.update_weather(weather.rain_level, weather.snow_level, delta)
 	AudioManager.update_drive(

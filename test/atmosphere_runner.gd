@@ -44,7 +44,7 @@ func _run() -> void:
 	_check("grade_shader_params", atmosphere.grade != null and atmosphere.grade.material != null and is_equal_approx(float(atmosphere.grade.material.get_shader_parameter("contrast")), float(atmosphere.profile_params("golden")["grade_contrast"])), "contrast set")
 	_check("cloud_override", atmosphere.cloud_override != null, "cloud material bound")
 	_check("window_glow_off_day", not atmosphere.window_glow_node.visible, "hidden in golden")
-	_check("window_glow_mesh", atmosphere.window_glow_node.mesh != null and atmosphere.window_glow_node.mesh.get_surface_count() == 1, "panes built")
+	_check("window_glow_mesh", atmosphere.window_glow_node.mesh != null and atmosphere.window_glow_node.mesh.get_surface_count() == 0, "no panes in the open world")
 
 	var golden_sun: float = atmosphere.sun.light_energy
 	var golden_exposure: float = atmosphere.environment.tonemap_exposure

@@ -1,10 +1,10 @@
 extends Node3D
-## Headless checks for ambient traffic: cars spawn in the loop's right-hand
-## lane on the asphalt, drive forward, hold the corridor, yield to a player
-## parked in their lane, resume once the lane clears and reset cleanly.
+## Headless checks for ambient traffic on the infinite road: cars spawn in the
+## right-hand lane on the asphalt ahead of the player, drive forward along the
+## road, hold the corridor, yield to a player parked in their lane, resume once
+## the lane clears and reset cleanly.
 ## Run: godot --headless --path . test/traffic_runner.tscn
 
-const LOOP_ROAD: int = 0
 const CAR_HALF_WIDTH: float = 0.87
 const CAR_HALF_LENGTH: float = 1.93
 
@@ -12,11 +12,6 @@ var failures: int = 0
 var world: DriveWorld
 var car: DriveCar
 var traffic: DriveTraffic
-var loop_centers: Array[Vector3] = []
-var loop_rights: Array[Vector3] = []
-var loop_arcs: PackedFloat32Array = PackedFloat32Array()
-var loop_length: float = 0.0
-var wrap_length: float = 0.0
 var spawn_positions: Array[Vector3] = []
 
 
@@ -25,13 +20,6 @@ func _ready() -> void:
 	add_child(world)
 	await get_tree().physics_frame
 	await get_tree().physics_frame
-	var road: Dictionary = world.network.roads[LOOP_ROAD]
-	loop_centers = road["centers"]
-	loop_rights = road["rights"]
-	loop_arcs = road["arcs"]
-	var n: int = loop_centers.size()
-	wrap_length = loop_centers[0].distance_to(loop_centers[n - 1])
-	loop_length = float(loop_arcs[n - 1]) + wrap_length
 	var car_scene: PackedScene = load("res://scenes/car.tscn") as PackedScene
 	car = car_scene.instantiate() as DriveCar
 	add_child(car)
@@ -64,55 +52,30 @@ func _wait(seconds: float) -> void:
 
 
 func _ahead(from: float, to: float) -> float:
-	return fposmod(to - from, loop_length)
+	return to - from
 
 
-## Closest point on the loop to `point`, measured on the centreline polyline.
+## Road distance and signed lateral offset of a world point.
 func _project(point: Vector3) -> Dictionary:
-	var n: int = loop_centers.size()
-	var best: int = 0
-	var best_d2: float = INF
-	for i: int in range(n):
-		var c: Vector3 = loop_centers[i]
-		var dx: float = c.x - point.x
-		var dz: float = c.z - point.z
-		var d2: float = dx * dx + dz * dz
-		if d2 < best_d2:
-			best_d2 = d2
-			best = i
-	var result: Dictionary = {"s": 0.0, "dist": 999.0, "lateral": 0.0, "y": 0.0}
-	for offset: int in range(-1, 1):
-		var a_index: int = posmod(best + offset, n)
-		var b_index: int = (a_index + 1) % n
-		var a: Vector3 = loop_centers[a_index]
-		var b: Vector3 = loop_centers[b_index]
-		var abx: float = b.x - a.x
-		var abz: float = b.z - a.z
-		var len2: float = abx * abx + abz * abz
-		if len2 < 0.0001:
-			continue
-		var t: float = clampf(((point.x - a.x) * abx + (point.z - a.z) * abz) / len2, 0.0, 1.0)
-		var q: Vector3 = a.lerp(b, t)
-		var rel: Vector2 = Vector2(point.x - q.x, point.z - q.z)
-		var dist: float = rel.length()
-		if dist >= float(result["dist"]):
-			continue
-		var right: Vector3 = loop_rights[a_index].lerp(loop_rights[b_index], t).normalized()
-		var seg_len: float = (loop_arcs[b_index] - loop_arcs[a_index]) if b_index > a_index else wrap_length
-		result["s"] = fposmod(float(loop_arcs[a_index]) + seg_len * t, loop_length)
-		result["dist"] = dist
-		result["lateral"] = rel.dot(Vector2(right.x, right.z))
-		result["y"] = q.y
-	return result
+	var near: Dictionary = world.infinite.nearest_road(point)
+	var pos: Vector3 = near["pos"] as Vector3
+	var right: Vector3 = near["right"] as Vector3
+	var rel: Vector3 = point - pos
+	return {
+		"valid": bool(near["valid"]),
+		"s": float(near["z"]),
+		"lateral": rel.x * right.x + rel.z * right.z,
+		"y": float(near["y"]),
+	}
 
 
 func _lane_error(point: Vector3) -> float:
 	return absf(absf(float(_project(point)["lateral"])) - DriveTraffic.LANE_OFFSET)
 
 
-func _on_loop(point: Vector3) -> bool:
-	var near: Dictionary = world.network.nearest(point.x, point.z)
-	return bool(near["valid"]) and int(world.network.sample_road[int(near["index"])]) == LOOP_ROAD
+func _on_road(point: Vector3) -> bool:
+	var coord: Dictionary = _project(point)
+	return bool(coord["valid"]) and absf(float(coord["lateral"])) < InfiniteRoadField.ROAD_HALF
 
 
 func _all_finite(point: Vector3) -> bool:
@@ -120,7 +83,7 @@ func _all_finite(point: Vector3) -> bool:
 
 
 func _run() -> void:
-	var half_width: float = float(world.network.roads[LOOP_ROAD]["width"]) * 0.5
+	var half_width: float = InfiniteRoadField.ROAD_HALF
 	_check("car_count", traffic.car_count == 4, "count=%d" % traffic.car_count)
 
 	# Spawn: every car sits in the right-hand lane, on the asphalt, clear of the player.
@@ -128,7 +91,7 @@ func _run() -> void:
 	var worst_lane_error: float = 0.0
 	var footprint_inside: bool = true
 	var deck_height_error: float = 0.0
-	var on_loop: bool = true
+	var on_road: bool = true
 	var clear_of_player: bool = true
 	var player_s: float = float(_project(car.global_position)["s"])
 	var min_spacing: float = INF
@@ -141,17 +104,16 @@ func _run() -> void:
 		worst_lane_error = maxf(worst_lane_error, _lane_error(pos))
 		if absf(float(coord["lateral"])) + CAR_HALF_WIDTH > half_width:
 			footprint_inside = false
-		deck_height_error = maxf(deck_height_error, absf(pos.y - (float(coord["y"]) + RoadNetwork.DECK_Y + DriveTraffic.RIDE_HEIGHT)))
-		on_loop = on_loop and _on_loop(pos)
-		clear_of_player = clear_of_player and _ahead(player_s, s) > 25.0 and _ahead(s, player_s) > 25.0
+		deck_height_error = maxf(deck_height_error, absf(pos.y - (float(coord["y"]) + DriveTraffic.RIDE_HEIGHT)))
+		on_road = on_road and _on_road(pos)
+		clear_of_player = clear_of_player and absf(s - player_s) > 25.0
 		for j: int in range(i):
-			var gap: float = minf(_ahead(starts[j], s), _ahead(s, starts[j]))
-			min_spacing = minf(min_spacing, gap)
+			min_spacing = minf(min_spacing, absf(s - starts[j]))
 	_check("spawn_in_lane", worst_lane_error < 0.08, "max lane error=%.3f m, lane=%.1f m" % [worst_lane_error, DriveTraffic.LANE_OFFSET])
-	_check("spawn_on_asphalt", footprint_inside and on_loop, "footprint inside half-width %.2f m" % half_width)
+	_check("spawn_on_asphalt", footprint_inside and on_road, "footprint inside half-width %.2f m" % half_width)
 	_check("spawn_on_deck", deck_height_error < 0.03, "max height error=%.3f m" % deck_height_error)
 	_check("spawn_clear_of_player", clear_of_player, "all cars > 25 m from player")
-	_check("spawn_spread", min_spacing > 100.0, "min spacing=%.1f m" % min_spacing)
+	_check("spawn_spread", min_spacing > 20.0, "min spacing=%.1f m" % min_spacing)
 	var meta_kind: String = str(traffic.body_of(0).get_meta("kind", ""))
 	_check("body_kind_meta", meta_kind == "traffic", "kind=%s" % meta_kind)
 
@@ -171,7 +133,7 @@ func _run() -> void:
 	_check("cruise_speed", speed_min > 7.5 and speed_max < 12.5, "%.1f..%.1f m/s (%.0f..%.0f km/h)" % [speed_min, speed_max, speed_min * 3.6, speed_max * 3.6])
 	_check("lane_held_while_cruising", lane_drift < 0.15, "max drift=%.3f m" % lane_drift)
 
-	# 10 s in: still on the loop, still in the corridor, still spaced apart.
+	# 10 s in: still on the road, still in the corridor, still spaced apart.
 	await _wait(5.0)
 	var corridor_ok: bool = true
 	var finite_ok: bool = true
@@ -180,13 +142,12 @@ func _run() -> void:
 	for i: int in range(traffic.car_count):
 		var pos: Vector3 = traffic.body_of(i).global_position
 		finite_ok = finite_ok and _all_finite(pos) and _all_finite(traffic.body_of(i).global_transform.basis.z)
-		corridor_ok = corridor_ok and _on_loop(pos) and absf(float(_project(pos)["lateral"])) + CAR_HALF_WIDTH < half_width and _lane_error(pos) < 0.15
+		corridor_ok = corridor_ok and _on_road(pos) and absf(float(_project(pos)["lateral"])) + CAR_HALF_WIDTH < half_width and _lane_error(pos) < 0.15
 		progresses.append(float(_project(pos)["s"]))
 	for i: int in range(traffic.car_count):
 		for j: int in range(i):
-			var gap: float = minf(_ahead(progresses[j], progresses[i]), _ahead(progresses[i], progresses[j]))
-			spacing_ok = spacing_ok and gap > 6.0
-	_check("stays_on_loop_10s", corridor_ok, "all %d cars inside the lane corridor" % traffic.car_count)
+			spacing_ok = spacing_ok and absf(progresses[i] - progresses[j]) > 6.0
+	_check("stays_on_road_10s", corridor_ok, "all %d cars inside the lane corridor" % traffic.car_count)
 	_check("keeps_spacing", spacing_ok, "no car within 6 m of another")
 	_check("positions_finite", finite_ok, "no NaN in positions or bases")
 
@@ -198,7 +159,7 @@ func _run() -> void:
 	var min_gap: float = INF
 	var stopped_after: float = -1.0
 	var elapsed: float = 0.0
-	while elapsed < 7.0:
+	while elapsed < 6.0:
 		await _wait(0.1)
 		elapsed += 0.1
 		var coord: Dictionary = _project(traffic.body_of(target).global_position)

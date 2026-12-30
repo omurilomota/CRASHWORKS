@@ -1,8 +1,9 @@
 class_name DriveTraffic
 extends Node3D
-## Ambient traffic for OPEN DRIVE: AI cars that follow the asphalt loop in the
-## right-hand lane by arc length, keep clear spacing behind the car ahead and
-## yield when the player parks in their lane. Each car is a frozen kinematic
+## Ambient traffic for OPEN DRIVE: AI cars that follow the analytic infinite
+## road in the right-hand lane by road distance z, keep clear spacing behind the
+## car ahead, yield when the player parks in their lane and recycle back behind
+## the player once they are far out of view. Each car is a frozen kinematic
 ## RigidBody3D so the player's car collides with it cleanly, and its look is a
 ## vertex-coloured bake of CarModel (one body draw plus four shared wheel
 ## meshes per car).
@@ -14,7 +15,6 @@ extends Node3D
 
 signal collided(car_index: int, strength: float, position: Vector3)
 
-const LOOP_ROAD: int = 0
 const LANE_OFFSET: float = 1.7
 const CRUISE_SPEED: float = 10.5
 const SPEED_TRIM: Array[float] = [0.93, 1.0, 1.05]
@@ -25,6 +25,9 @@ const BRAKING: float = 5.5
 const HARD_BRAKING: float = 8.5
 const PLAYER_LANE_REACH: float = 2.2
 const START_GAP: float = 42.0
+const SPAWN_SPACING: float = 26.0
+const RECYCLE_BEHIND: float = 240.0
+const RECYCLE_AHEAD: float = 320.0
 const MAX_CARS: int = 8
 const RIDE_HEIGHT: float = 0.645
 const WHEEL_RADIUS: float = 0.34
@@ -50,11 +53,7 @@ var collision_count: int = 0
 
 var _cars: Array[TrafficCar] = []
 var _player: DriveCar = null
-var _centers: Array[Vector3] = []
-var _rights: Array[Vector3] = []
-var _arcs: PackedFloat32Array = PackedFloat32Array()
-var _loop_length: float = 0.0
-var _wrap_length: float = 0.0
+var _world: DriveWorld = null
 var _body_shape: BoxShape3D = null
 var _paint: StandardMaterial3D = null
 var _style_meshes: Dictionary = {}
@@ -62,6 +61,7 @@ var _wheel_mesh: ArrayMesh = null
 
 
 class TrafficCar:
+	var index: int = 0
 	var body: RigidBody3D
 	var wheels: Array[MeshInstance3D] = []
 	var progress: float = 0.0
@@ -74,16 +74,9 @@ class TrafficCar:
 ## Spawns `count` cars on the loop, the first START_GAP ahead of the player.
 func setup(world: DriveWorld, player: DriveCar, count: int = 4) -> void:
 	_clear()
-	if world == null or world.network == null or world.network.roads.size() <= LOOP_ROAD:
+	if world == null or world.infinite == null:
 		return
-	var loop: Dictionary = world.network.roads[LOOP_ROAD]
-	_centers = loop["centers"]
-	_rights = loop["rights"]
-	_arcs = loop["arcs"]
-	if _centers.size() < 3:
-		return
-	_wrap_length = _centers[0].distance_to(_centers[_centers.size() - 1])
-	_loop_length = float(_arcs[_arcs.size() - 1]) + _wrap_length
+	_world = world
 	_player = player
 	if _player != null and not _player.collided.is_connected(_on_player_collided):
 		_player.collided.connect(_on_player_collided)
@@ -98,7 +91,8 @@ func setup(world: DriveWorld, player: DriveCar, count: int = 4) -> void:
 	var total: int = clampi(count, 0, MAX_CARS)
 	for i: int in range(total):
 		var car: TrafficCar = TrafficCar.new()
-		car.start_progress = fposmod(origin + START_GAP + float(i) * _loop_length / float(total), _loop_length)
+		car.index = i
+		car.start_progress = origin + START_GAP + float(i) * SPAWN_SPACING
 		car.progress = car.start_progress
 		car.cruise = CRUISE_SPEED * SPEED_TRIM[i % SPEED_TRIM.size()]
 		_build_car(i, car)
@@ -122,7 +116,7 @@ func body_of(index: int) -> RigidBody3D:
 	return _cars[index].body if index >= 0 and index < _cars.size() else null
 
 
-## Arc length along the loop, in metres from the loop's first sample.
+## Road distance z of the car along the infinite road.
 func progress_of(index: int) -> float:
 	return _cars[index].progress if index >= 0 and index < _cars.size() else 0.0
 
@@ -131,9 +125,9 @@ func speed_of(index: int) -> float:
 	return _cars[index].speed if index >= 0 and index < _cars.size() else 0.0
 
 
-## Pose of a car in the traffic lane at the given arc progress.
+## Pose of a car in the traffic lane at the given road distance z.
 func lane_transform(progress: float) -> Transform3D:
-	if _centers.size() < 3:
+	if _world == null or _world.infinite == null:
 		return Transform3D.IDENTITY
 	return _sample(progress)
 
@@ -142,10 +136,13 @@ func _physics_process(delta: float) -> void:
 	if _cars.is_empty():
 		return
 	var player_s: float = -1.0
+	var player_z: float = 0.0
 	if _player != null and is_instance_valid(_player):
 		var coord: Dictionary = _project(_player.global_position)
-		if bool(coord["valid"]) and absf(float(coord["lateral"]) - LANE_OFFSET) <= PLAYER_LANE_REACH:
-			player_s = float(coord["s"])
+		if bool(coord["valid"]):
+			player_z = float(coord["s"])
+			if absf(float(coord["lateral"]) - LANE_OFFSET) <= PLAYER_LANE_REACH:
+				player_s = player_z
 	for i: int in range(_cars.size()):
 		var car: TrafficCar = _cars[i]
 		var target: float = car.cruise
@@ -153,17 +150,32 @@ func _physics_process(delta: float) -> void:
 		if ahead < INF:
 			target = minf(target, _approach_speed(ahead, target))
 		if player_s >= 0.0:
-			target = minf(target, _approach_speed(_ahead_distance(car.progress, player_s), target))
+			var player_gap: float = player_s - car.progress
+			if player_gap > 0.0:
+				target = minf(target, _approach_speed(player_gap, target))
 		if target > car.speed:
 			car.speed = minf(target, car.speed + ACCELERATION * delta)
 		else:
 			var decel: float = HARD_BRAKING if target <= 0.0001 else BRAKING
 			car.speed = maxf(target, car.speed - decel * delta)
-		car.progress = fposmod(car.progress + car.speed * delta, _loop_length)
+		car.progress += car.speed * delta
+		_recycle(car, player_z)
 		car.wheel_roll = fposmod(car.wheel_roll + car.speed * delta / WHEEL_RADIUS, TAU)
 		for wheel: MeshInstance3D in car.wheels:
 			wheel.rotation.x = car.wheel_roll
 		car.body.global_transform = _sample(car.progress)
+
+
+## Brings a car that fell far behind the player back ahead of them (or one that
+## drifted far ahead back into the neighbourhood), so traffic stays around.
+func _recycle(car: TrafficCar, player_z: float) -> void:
+	if car.progress < player_z - RECYCLE_BEHIND:
+		car.progress = player_z + START_GAP + float(car.index) * SPAWN_SPACING
+		car.speed = car.cruise
+	elif car.progress > player_z + RECYCLE_AHEAD:
+		car.progress = player_z + START_GAP + float(car.index) * SPAWN_SPACING
+		car.speed = car.cruise
+	car.body.global_transform = _sample(car.progress)
 
 
 ## Speed that still allows stopping MIN_GAP behind an obstacle `gap` metres ahead.
@@ -177,82 +189,42 @@ func _approach_speed(gap: float, cruise: float) -> float:
 func _next_gap(index: int) -> float:
 	var best: float = INF
 	for j: int in range(_cars.size()):
-		if j != index:
-			best = minf(best, _ahead_distance(_cars[index].progress, _cars[j].progress))
+		if j == index:
+			continue
+		var gap: float = _ahead_distance(_cars[index].progress, _cars[j].progress)
+		if gap > 0.0:
+			best = minf(best, gap)
 	return best
 
 
 func _ahead_distance(from: float, to: float) -> float:
-	return fposmod(to - from, _loop_length)
+	return to - from
 
 
 func _sample(progress: float) -> Transform3D:
-	var s: float = fposmod(progress, _loop_length)
-	var n: int = _centers.size()
-	var lo: int = 0
-	var hi: int = n - 1
-	while lo < hi:
-		var mid: int = (lo + hi + 1) >> 1
-		if _arcs[mid] <= s:
-			lo = mid
-		else:
-			hi = mid - 1
-	var next: int = (lo + 1) % n
-	var seg_len: float = (_arcs[next] - _arcs[lo]) if next > lo else _wrap_length
-	var t: float = clampf((s - _arcs[lo]) / maxf(seg_len, 0.0001), 0.0, 1.0)
-	var center: Vector3 = _centers[lo].lerp(_centers[next], t)
-	var right: Vector3 = _rights[lo].lerp(_rights[next], t).normalized()
-	var position: Vector3 = center + right * LANE_OFFSET + Vector3(0.0, RoadNetwork.DECK_Y + RIDE_HEIGHT, 0.0)
-	var yaw: float = atan2(-right.z, right.x)
+	if _world == null or _world.infinite == null:
+		return Transform3D.IDENTITY
+	var point: Dictionary = _world.infinite.road_point(progress)
+	var center: Vector3 = point["pos"] as Vector3
+	var right: Vector3 = point["right"] as Vector3
+	var tangent: Vector3 = point["tangent"] as Vector3
+	var position: Vector3 = center + right * LANE_OFFSET + Vector3(0.0, RIDE_HEIGHT, 0.0)
+	var yaw: float = atan2(-tangent.x, -tangent.z)
 	return Transform3D(Basis(Vector3.UP, yaw), position)
 
 
-## Projects a world point onto the loop: arc progress and signed lateral offset
-## from the centreline (positive to the right of the driving direction).
+## Projects a world point onto the road: road distance z and signed lateral
+## offset from the centreline (positive to the right of the road's right).
 func _project(point: Vector3) -> Dictionary:
 	var invalid: Dictionary = {"valid": false, "s": 0.0, "lateral": 0.0}
-	var n: int = _centers.size()
-	if n < 3:
+	if _world == null or _world.infinite == null:
 		return invalid
-	var best: int = 0
-	var best_d2: float = INF
-	for i: int in range(n):
-		var center: Vector3 = _centers[i]
-		var dx: float = center.x - point.x
-		var dz: float = center.z - point.z
-		var d2: float = dx * dx + dz * dz
-		if d2 < best_d2:
-			best_d2 = d2
-			best = i
-	var found: bool = false
-	var best_dist: float = INF
-	var out_s: float = 0.0
-	var out_lateral: float = 0.0
-	for offset: int in range(-1, 1):
-		var a_index: int = posmod(best + offset, n)
-		var b_index: int = (a_index + 1) % n
-		var a: Vector3 = _centers[a_index]
-		var b: Vector3 = _centers[b_index]
-		var abx: float = b.x - a.x
-		var abz: float = b.z - a.z
-		var len2: float = abx * abx + abz * abz
-		if len2 < 0.0001:
-			continue
-		var t: float = clampf(((point.x - a.x) * abx + (point.z - a.z) * abz) / len2, 0.0, 1.0)
-		var q: Vector3 = a.lerp(b, t)
-		var dist: float = Vector2(point.x - q.x, point.z - q.z).length()
-		if found and dist >= best_dist:
-			continue
-		var right: Vector3 = _rights[a_index].lerp(_rights[b_index], t)
-		if right.length_squared() < 0.0001:
-			continue
-		right = right.normalized()
-		found = true
-		best_dist = dist
-		out_lateral = Vector2(point.x - q.x, point.z - q.z).dot(Vector2(right.x, right.z))
-		var seg_len: float = (_arcs[b_index] - _arcs[a_index]) if b_index > a_index else _wrap_length
-		out_s = fposmod(float(_arcs[a_index]) + seg_len * t, _loop_length)
-	return {"valid": found, "s": out_s, "lateral": out_lateral}
+	var near: Dictionary = _world.infinite.nearest_road(point)
+	var pos: Vector3 = near["pos"] as Vector3
+	var right: Vector3 = near["right"] as Vector3
+	var rel: Vector3 = point - pos
+	var lateral: float = rel.x * right.x + rel.z * right.z
+	return {"valid": bool(near["valid"]), "s": float(near["z"]), "lateral": lateral}
 
 
 func _on_player_collided(strength: float, at: Vector3, kind: String) -> void:

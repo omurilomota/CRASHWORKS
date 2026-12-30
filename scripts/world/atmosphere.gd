@@ -360,7 +360,7 @@ func _apply() -> void:
 
 
 func _apply_window_glow(level: float) -> void:
-	if window_glow_node == null and world != null and world.buildings != null:
+	if window_glow_node == null and world != null:
 		_build_window_glow()
 	if window_glow_material == null or window_glow_node == null:
 		return
