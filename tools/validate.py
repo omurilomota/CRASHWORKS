@@ -95,6 +95,8 @@ REQUIRED = [
     "test/boost_runner.tscn",
     "test/map_runner.gd",
     "test/map_runner.tscn",
+    "test/chase_camera_runner.gd",
+    "test/chase_camera_runner.tscn",
     "test/perf_runner.gd",
     "test/bench_infinite_headless.gd",
     "test/bench_infinite_headless.tscn",
@@ -235,7 +237,7 @@ def main() -> int:
         ok(f"audio_registered:{name}", name in audio_manager)
 
     # Runners print a failures counter and use exit codes.
-    for runner in ["car_runner", "car_model_runner", "world_runner", "infinite_world_runner", "infinite_probe_runner", "drive_runner", "props_runner", "audio_runner", "atmosphere_runner", "weather_runner", "region_runner", "car_styles_runner", "traffic_runner", "physics_runner", "damage_runner", "drift_runner", "landmark_runner", "boost_runner", "map_runner", "perf_runner", "bench_infinite_headless", "bench_infinite_window"]:
+    for runner in ["car_runner", "car_model_runner", "world_runner", "infinite_world_runner", "infinite_probe_runner", "drive_runner", "props_runner", "audio_runner", "atmosphere_runner", "weather_runner", "region_runner", "car_styles_runner", "traffic_runner", "physics_runner", "damage_runner", "drift_runner", "landmark_runner", "boost_runner", "map_runner", "chase_camera_runner", "perf_runner", "bench_infinite_headless", "bench_infinite_window"]:
         text = read(f"test/{runner}.gd")
         ok(f"runner:{runner}", "FAILURES=" in text and "quit(" in text)
 

@@ -1,9 +1,9 @@
-# VALIDATION — OPEN DRIVE 0.7.0
+# VALIDATION — OPEN DRIVE 0.7.1
 
 Ambiente da validação: Windows x86_64, Godot **4.8.stable.official.6b1d9928d**,
 templates Web 4.8 instalados, Node 24, Chrome instalado, Python 3.14.
 
-## O que foi executado (rodada final, 0.7.0)
+## O que foi executado (rodada final, 0.7.1)
 
 | Verificação | Comando | Resultado |
 | --- | --- | --- |
@@ -30,9 +30,10 @@ templates Web 4.8 instalados, Node 24, Chrome instalado, Python 3.14.
 | Marcos, vilas e fazendas (layout, bioma, colisão, janelas, determinismo) | `test/landmark_runner.tscn` | `LANDMARK_FAILURES=0` (11 checks) |
 | Turbo e sensação de direção (rampas de pedal, boost, barra, câmbio, retorno ao centro) | `test/boost_runner.tscn` | `BOOST_FAILURES=0` (10 checks) |
 | Mapas (presets, menu, persistência) | `test/map_runner.tscn` | `MAP_FAILURES=0` (11 checks) |
+| Câmera com o mouse (giro, retorno, zoom, capô) | `test/chase_camera_runner.tscn` | `CAMERA_MOUSE_FAILURES=0` (10 checks) |
 | Rodovia em janela (faixas, trânsito, HUD) | `test/capture_runner.tscn -- --map=highway` | 71–78 FPS, 418–438 draws, 24 corpos ativos (14 carros + props) |
 | Capturas em janela real | `test/capture_runner.tscn -- --out=...` | open: 74 FPS, 367 draws; dirt: 36 FPS, 284 draws (pista de terra sem faixas); highway: 51 FPS, 391 draws (pista larga, 12 carros) |
-| Checagens estáticas | `python tools/validate.py` | `VALIDATE_FAILURES=0 (checks=189)` |
+| Checagens estáticas | `python tools/validate.py` | `VALIDATE_FAILURES=0 (checks=192)` |
 | Export Web release | `--export-release "Web" build/index.html` | `index.pck` (~911 KB), `index.wasm` (~30,5 MB) |
 | Navegador real | Chrome headless + CDP (`web_check.mjs`) contra `tools/serve_web.py` | WebGL2 Compatibility; 0 exceções; menu (4 seletores), direção, câmera, resize 900×600, pausa e reset |
 | Export Windows | `--export-release "Windows Desktop" build/windows/open_drive.exe` | executável único (~100 MB) gerado |
@@ -112,6 +113,20 @@ combo soma sem repetir o aviso de recorde; colisão encurta a janela de graça.
   apagam de dia (0), pior construção de chunk < 12 ms.
 - **Draw calls**: 343 (0.4.0) → 423 com carros detalhados, HUD de painel e
   marcos; orçamento do `perf_runner` subiu de 420 para 440, ainda a 100 FPS.
+
+### Hotfix 0.7.1 (orientação e câmera)
+
+- **Carros invertidos**: a regra de flip do `ArtistKit` comparava pares de rodas
+  que não eram do mesmo eixo (no cupê, `Wheel_001` e `Wheel_002` são de eixos
+  diferentes). Os pares agora são por eixo nos três modelos e o estúdio mostra
+  cupê, picape e hatch com a frente em -Z (`~/.capy/work/car7/s_0*.png`).
+- **Câmera com o mouse**: arrastar (botão direito ou esquerdo) aplica
+  `orbit_by(dx, dy)` — yaw limitado a ±π, pitch entre -0,30 e 0,85 rad — e a
+  roda chama `zoom_by` (0,55×–1,7×). Depois de 1,6 s de pausa o offset volta
+  para zero (ease de 2,2/s); `snap()` zera tudo; a câmera de capô ignora o
+  mouse. `chase_camera_runner` cobre giro, movimento real da câmera, espera,
+  retorno, limites de zoom e o modo capô.
+- Captura em janela depois do hotfix: 75 FPS, 415 draws.
 
 ### Números da 0.7.0 (trânsito, HUD, cenário)
 

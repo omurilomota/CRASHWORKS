@@ -17,6 +17,13 @@ var smooth_pos: Vector3 = Vector3.ZERO
 var smooth_look: Vector3 = Vector3.ZERO
 var current_fov: float = 60.0
 var trauma: float = 0.0
+## Mouse orbit offsets: yaw around the car, pitch raises/lowers the eye and
+## zoom scales the distance. They hold for a moment after the last mouse input
+## and then ease back behind the car.
+var orbit_yaw: float = 0.0
+var orbit_pitch: float = 0.0
+var zoom: float = 1.0
+var orbit_hold: float = 0.0
 var _clock: float = 0.0
 var _initialized: bool = false
 
@@ -42,6 +49,10 @@ func setup(car: DriveCar, initial_mode: int = 0) -> void:
 func snap() -> void:
 	if target == null:
 		return
+	orbit_yaw = 0.0
+	orbit_pitch = 0.0
+	zoom = 1.0
+	orbit_hold = 0.0
 	yaw = _target_yaw()
 	var origin: Vector3 = _car_pose().origin
 	smooth_pos = _desired_position(yaw, 0.0, origin)
@@ -65,6 +76,28 @@ func add_trauma(amount: float) -> void:
 	trauma = clampf(trauma + amount, 0.0, 1.0)
 
 
+## Mouse drag: orbit the camera around the car (pixels of mouse motion).
+func orbit_by(delta_x: float, delta_y: float) -> void:
+	if mode_id() == "hood":
+		return
+	orbit_yaw = clampf(orbit_yaw - delta_x * 0.0055, -PI, PI)
+	orbit_pitch = clampf(orbit_pitch + delta_y * 0.0035, -0.30, 0.85)
+	orbit_hold = 1.6
+
+
+## Mouse wheel: zoom steps, clamped so the car never disappears.
+func zoom_by(steps: float) -> void:
+	if mode_id() == "hood":
+		return
+	zoom = clampf(zoom + steps * 0.09, 0.55, 1.7)
+	orbit_hold = maxf(orbit_hold, 1.2)
+
+
+## True while the player is orbiting or zooming away from the chase view.
+func is_orbiting() -> bool:
+	return orbit_hold > 0.0
+
+
 ## Render-time pose of the car: the physics tick would step in 60 Hz chunks and
 ## make the camera jitter at higher frame rates, so the interpolated transform
 ## (physics interpolation is on) is the one the camera follows.
@@ -81,7 +114,9 @@ func _target_yaw() -> float:
 
 func _desired_position(for_yaw: float, speed_extra: float, origin: Vector3) -> Vector3:
 	var mode: Dictionary = MODES[mode_index]
-	var offset: Vector3 = Vector3(0.0, float(mode["height"]), float(mode["distance"]) + speed_extra)
+	var distance: float = (float(mode["distance"]) + speed_extra) * zoom
+	var height: float = float(mode["height"]) + orbit_pitch * 4.2
+	var offset: Vector3 = Vector3(0.0, height, distance)
 	var rotated: Vector3 = Basis(Vector3.UP, for_yaw) * offset
 	return origin + rotated
 
@@ -122,8 +157,19 @@ func _update_hood(delta: float, mode: Dictionary) -> void:
 func _update_chase(delta: float, mode: Dictionary, speed: float, speed_kmh: float) -> void:
 	var pose: Transform3D = _car_pose()
 	var origin: Vector3 = pose.origin
-	var target_yaw: float = _target_yaw()
+	var target_yaw: float = _target_yaw() + orbit_yaw
 	var follow: float = float(mode["lag"])
+	if orbit_hold > 0.0:
+		orbit_hold = maxf(0.0, orbit_hold - delta)
+	elif absf(orbit_yaw) > 0.001 or absf(orbit_pitch) > 0.001:
+		# Ease back behind the car once the mouse has rested for a moment.
+		var recentre: float = 1.0 - exp(-2.2 * delta)
+		orbit_yaw = lerp_angle(orbit_yaw, 0.0, recentre)
+		orbit_pitch = lerpf(orbit_pitch, 0.0, recentre)
+		if absf(orbit_yaw) < 0.002:
+			orbit_yaw = 0.0
+		if absf(orbit_pitch) < 0.002:
+			orbit_pitch = 0.0
 	yaw = lerp_angle(yaw, target_yaw, 1.0 - exp(-follow * delta))
 	var speed_extra: float = clampf(speed * 0.05, 0.0, 1.8)
 	var desired: Vector3 = _desired_position(yaw, speed_extra, origin)

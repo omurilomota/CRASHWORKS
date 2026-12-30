@@ -24,6 +24,10 @@ Deslizar de lado rende pontos de deslize, sem punição.
   degrau, varanda coberta e chaminé.
 - **Picape corrigida**: a L200 agora enfrenta o sentido certo (o par de rodas
   dianteiro é definido no config e o eixo é validado no estúdio).
+- **Câmera com o mouse** (0.7.1): arrastar com o botão direito ou esquerdo gira
+  a câmera em volta do carro (yaw e altura limitados) e a roda aproxima ou
+  afasta; depois de ~1,6 s sem mexer, ou ao acelerar, ela volta sozinha para
+  trás do carro. Na câmera de capô o mouse não interfere.
 - **Carros de artista (CC-BY 3.0)** para cupê, picape e hatch (Challenger do
   Grzybek, L200 do Muhammad Reyhan, Sports Hatchback do ReppenThe303, via Poly
   Pizza) refeitos por `scripts/drive/artist_kit.gd` nos entre-eixos, bitola e
@@ -132,6 +136,7 @@ rende pontos de deslize.
 | Acelerar / frear / ré | **W S** ou **↑ ↓** |
 | Dirigir | **A D** ou **← →** |
 | Turbo (rajada) | **Shift** |
+| Girar a câmera ao redor do carro (arrastar) e aproximar/afastar (roda) | **Mouse** (botão direito ou esquerdo + roda) |
 | Freio de mão | **Espaço** |
 | Voltar para a estrada mais próxima e reparar o carro | **R** |
 | Alternar câmera (perseguidora, ampla, capô) | **C** |

@@ -132,6 +132,21 @@ func _define_action(action: StringName, keys: Array) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		var motion: InputEventMouseMotion = event as InputEventMouseMotion
+		if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			if camera_rig != null and not paused:
+				camera_rig.orbit_by(motion.relative.x, motion.relative.y)
+			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventMouseButton:
+		var button: InputEventMouseButton = event as InputEventMouseButton
+		if button.pressed and camera_rig != null and not paused:
+			if button.button_index == MOUSE_BUTTON_WHEEL_UP:
+				camera_rig.zoom_by(-1.0)
+			elif button.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				camera_rig.zoom_by(1.0)
+		return
 	if not (event is InputEventKey) or not (event as InputEventKey).pressed or (event as InputEventKey).echo:
 		return
 	if start_menu.visible:
