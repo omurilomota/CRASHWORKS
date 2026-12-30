@@ -319,10 +319,13 @@ func _build_road(root: Node3D, key: Vector2i) -> void:
 		prev_cl = cl
 		prev_cr = cr
 
-	_add_mesh(root, "RoadDeck", deck_v, deck_n, deck_uv, deck_c, world.asphalt_material)
+	var profile: Dictionary = world.map_profile
+	var paved: bool = str(profile.get("surface", "asphalt")) == "asphalt"
+	_add_mesh(root, "RoadDeck", deck_v, deck_n, deck_uv, deck_c, world.asphalt_material if paved else world.dirt_material)
 	_add_mesh(root, "RoadShoulder", sh_v, sh_n, sh_uv, sh_c, world.dirt_material)
-	_add_mesh(root, "RoadLines", ln_v, ln_n, PackedVector2Array(), ln_c, world.line_material)
-	_add_body(root, "RoadBody", deck_f, "asphalt", "road")
+	if bool(profile.get("lines", true)):
+		_add_mesh(root, "RoadLines", ln_v, ln_n, PackedVector2Array(), ln_c, world.line_material)
+	_add_body(root, "RoadBody", deck_f, str(profile.get("surface", "asphalt")), "road")
 	_add_body(root, "ShoulderBody", sh_f, "dirt", "shoulder")
 
 

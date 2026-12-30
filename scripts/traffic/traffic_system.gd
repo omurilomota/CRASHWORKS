@@ -61,6 +61,9 @@ var _cars: Array[TrafficCar] = []
 var _player: DriveCar = null
 var _world: DriveWorld = null
 var _body_shape: BoxShape3D = null
+var _cruise_scale: float = 1.0
+var _lanes: int = 1
+var _lane_width: float = 3.4
 var _paint: StandardMaterial3D = null
 var _style_meshes: Dictionary = {}
 var _wheel_mesh: ArrayMesh = null
@@ -75,17 +78,28 @@ class TrafficCar:
 	var speed: float = 0.0
 	var cruise: float = 0.0
 	var wheel_roll: float = 0.0
+	var lane: float = LANE_OFFSET
 
 
 ## Spawns `count` cars on the loop, the first START_GAP ahead of the player.
 func setup(world: DriveWorld, player: DriveCar, count: int = 4) -> void:
 	_clear()
-	if world == null or world.infinite == null:
+	if world == null:
 		return
 	_world = world
 	_player = player
 	if _player != null and not _player.collided.is_connected(_on_player_collided):
 		_player.collided.connect(_on_player_collided)
+	var profile: Dictionary = {}
+	var infinite: Variant = world.get("infinite")
+	if infinite == null:
+		infinite = world
+	if infinite != null and infinite.get("map_profile") != null:
+		profile = infinite.get("map_profile") as Dictionary
+	count = int(profile.get("traffic", count))
+	_cruise_scale = float(profile.get("cruise", CRUISE_SPEED)) / CRUISE_SPEED
+	_lanes = maxi(1, int(profile.get("lanes", 1)))
+	_lane_width = float(profile.get("lane_width", 3.4))
 	var origin: float = 0.0
 	if _player != null:
 		var coord: Dictionary = _project(_player.global_position)
@@ -100,7 +114,8 @@ func setup(world: DriveWorld, player: DriveCar, count: int = 4) -> void:
 		car.index = i
 		car.start_progress = origin + START_GAP + float(i) * SPAWN_SPACING
 		car.progress = car.start_progress
-		car.cruise = CRUISE_SPEED * SPEED_TRIM[i % SPEED_TRIM.size()]
+		car.cruise = CRUISE_SPEED * _cruise_scale * SPEED_TRIM[i % SPEED_TRIM.size()]
+		car.lane = LANE_OFFSET + float(i % _lanes) * _lane_width
 		_build_car(i, car)
 		_cars.append(car)
 
@@ -114,7 +129,7 @@ func reset() -> void:
 		car.wheel_roll = 0.0
 		for wheel: MeshInstance3D in car.wheels:
 			wheel.rotation.x = 0.0
-		car.body.global_transform = _sample(car.progress)
+		car.body.global_transform = _sample(car.progress, car.lane)
 		car.body.reset_physics_interpolation()
 
 
@@ -175,7 +190,7 @@ func _physics_process(delta: float) -> void:
 		car.wheel_roll = fposmod(car.wheel_roll + car.speed * delta / WHEEL_RADIUS, TAU)
 		for wheel: MeshInstance3D in car.wheels:
 			wheel.rotation.x = car.wheel_roll
-		car.body.global_transform = _sample(car.progress)
+		car.body.global_transform = _sample(car.progress, car.lane)
 
 
 ## Brings a car that fell far behind the player back well ahead of them (or one
@@ -188,7 +203,7 @@ func _recycle(car: TrafficCar, player_z: float) -> void:
 	elif car.progress > player_z + RECYCLE_AHEAD:
 		car.progress = player_z - SPAWN_BEHIND - float(car.index) * SPAWN_SPACING
 		car.speed = car.cruise
-	car.body.global_transform = _sample(car.progress)
+	car.body.global_transform = _sample(car.progress, car.lane)
 
 
 ## Speed that still allows stopping MIN_GAP behind an obstacle `gap` metres ahead.
@@ -214,14 +229,14 @@ func _ahead_distance(from: float, to: float) -> float:
 	return to - from
 
 
-func _sample(progress: float) -> Transform3D:
+func _sample(progress: float, lane: float = LANE_OFFSET) -> Transform3D:
 	if _world == null or _world.infinite == null:
 		return Transform3D.IDENTITY
 	var point: Dictionary = _world.infinite.road_point(progress)
 	var center: Vector3 = point["pos"] as Vector3
 	var right: Vector3 = point["right"] as Vector3
 	var tangent: Vector3 = point["tangent"] as Vector3
-	var position: Vector3 = center + right * LANE_OFFSET + Vector3(0.0, RIDE_HEIGHT, 0.0)
+	var position: Vector3 = center + right * lane + Vector3(0.0, RIDE_HEIGHT, 0.0)
 	var yaw: float = atan2(-tangent.x, -tangent.z)
 	return Transform3D(Basis(Vector3.UP, yaw), position)
 
@@ -295,7 +310,7 @@ func _build_car(index: int, car: TrafficCar) -> void:
 		car.wheels.append(wheel)
 	car.body = body
 	add_child(body)
-	body.global_transform = _sample(car.progress)
+	body.global_transform = _sample(car.progress, car.lane)
 
 
 # --- Baked CarModel visuals ------------------------------------------------

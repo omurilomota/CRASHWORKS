@@ -21,6 +21,8 @@ var landmarks: InfiniteLandmarkField = InfiniteLandmarkField.new()
 
 var terrain_material: ShaderMaterial
 var landmark_material: ShaderMaterial
+var map_id: String = DriveMap.DEFAULT_ID
+var map_profile: Dictionary = {}
 var asphalt_material: StandardMaterial3D
 var dirt_material: StandardMaterial3D
 var line_material: StandardMaterial3D
@@ -47,6 +49,11 @@ func _ready() -> void:
 
 
 func _setup() -> void:
+	map_id = DriveMap.cli_override()
+	if map_id == "":
+		map_id = DriveMap.resolve(str(Settings.map_id))
+	map_profile = DriveMap.profile(map_id)
+	InfiniteRoadField.ROAD_HALF = float(map_profile["road_half"])
 	road.base_height = Callable(self, "_base_height")
 	_palettes.clear()
 	for biome_id: String in InfiniteBiomeField.IDS:
@@ -137,7 +144,7 @@ func height_at(x: float, z: float) -> float:
 func surface_at(x: float, z: float, base_surface: String = "grass") -> String:
 	var lat: float = road.lateral(x, z)
 	if lat <= InfiniteRoadField.ROAD_HALF:
-		return "asphalt"
+		return str(map_profile.get("surface", "asphalt"))
 	if lat <= InfiniteRoadField.ROAD_HALF + InfiniteRoadField.SHOULDER + 0.35:
 		return "dirt"
 	return base_surface

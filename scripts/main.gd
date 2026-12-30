@@ -95,7 +95,7 @@ func _preview_in_editor() -> void:
 		return
 	car.global_transform = world.spawn_transform()
 	hud.dismiss_intro()
-	start_menu.open(str(Settings.region_id), str(Settings.weather_preset), str(Settings.atmosphere_profile), str(Settings.car_style))
+	start_menu.open(str(Settings.region_id), str(Settings.weather_preset), str(Settings.atmosphere_profile), str(Settings.car_style), str(Settings.map_id))
 	if camera_rig != null and camera_rig.get_node_or_null("EditorPreviewCamera") == null:
 		var preview_camera: Camera3D = Camera3D.new()
 		preview_camera.name = "EditorPreviewCamera"
@@ -135,7 +135,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not (event as InputEventKey).pressed or (event as InputEventKey).echo:
 		return
 	if start_menu.visible:
-		_on_start_requested(start_menu.region_id, start_menu.weather, start_menu.atmosphere, start_menu.car_style)
+		_on_start_requested(start_menu.region_id, start_menu.weather, start_menu.atmosphere, start_menu.car_style, start_menu.map_id)
 		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("toggle_pause"):
@@ -284,7 +284,7 @@ func toggle_mute() -> void:
 
 func _open_menu() -> void:
 	hud.dismiss_intro()
-	start_menu.open(str(Settings.region_id), str(Settings.weather_preset), str(Settings.atmosphere_profile), str(Settings.car_style))
+	start_menu.open(str(Settings.region_id), str(Settings.weather_preset), str(Settings.atmosphere_profile), str(Settings.car_style), str(Settings.map_id))
 
 
 func _car_style_id() -> String:
@@ -294,15 +294,16 @@ func _car_style_id() -> String:
 	return str(Settings.car_style)
 
 
-func _on_start_requested(region: String, weather_preset: String, atmosphere_profile: String, car_style: String = "") -> void:
+func _on_start_requested(region: String, weather_preset: String, atmosphere_profile: String, car_style: String = "", map_id: String = "") -> void:
 	start_menu.dismiss()
-	Settings.set_world_choice(region, weather_preset, atmosphere_profile)
+	Settings.set_world_choice(region, weather_preset, atmosphere_profile, map_id)
 	if car_style != "":
 		Settings.set_car_style(car_style)
 		car.set_body_style_id(car_style)
 		damage.repair()
 	AudioManager.play_ui()
-	if region != world.region_id:
+	var wanted_map: String = DriveMap.resolve(map_id) if map_id != "" else world.infinite.map_id
+	if region != world.region_id or wanted_map != world.infinite.map_id:
 		if get_tree().current_scene == self:
 			_skip_menu = true
 			_resume_weather = weather_preset

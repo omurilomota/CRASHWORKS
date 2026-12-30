@@ -3,7 +3,8 @@ extends RefCounted
 ## Analytic infinite road: a smooth curve x = road_x(z) along +Z built from
 ## seeded sines, with elevation following the world's base terrain.
 
-const ROAD_HALF: float = 3.6
+## Road half-width; the map sets it before the world builds any chunk.
+static var ROAD_HALF: float = 3.6
 const SHOULDER: float = 1.6
 const CARVE_START: float = 5.4
 const CARVE_END: float = 15.0

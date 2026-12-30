@@ -3,7 +3,7 @@ extends Control
 ## Start overlay: pick the region, the weather and the time of day, then drive.
 ## It never pauses the tree, so the world stays live behind the card.
 
-signal start_requested(region: String, weather: String, atmosphere: String, car_style: String)
+signal start_requested(region: String, weather: String, atmosphere: String, car_style: String, map_id: String)
 
 const ATMOSPHERES: Array[String] = ["morning", "golden", "overcast", "dusk", "night"]
 const WEATHERS: Array[String] = ["clear", "rain", "snow"]
@@ -12,11 +12,13 @@ var region_id: String = DriveRegion.DEFAULT_ID
 var weather: String = "clear"
 var atmosphere: String = "golden"
 var car_style: String = "coupe"
+var map_id: String = DriveMap.DEFAULT_ID
 
 var _region_label: Label
 var _weather_label: Label
 var _atmosphere_label: Label
 var _car_label: Label
+var _map_label: Label
 var _region_note: Label
 var _start_button: Button
 
@@ -29,7 +31,8 @@ func _ready() -> void:
 	visible = false
 
 
-func open(p_region: String = "", p_weather: String = "", p_atmosphere: String = "", p_car: String = "coupe") -> void:
+func open(p_region: String = "", p_weather: String = "", p_atmosphere: String = "", p_car: String = "coupe", p_map: String = "") -> void:
+	map_id = DriveMap.resolve(p_map if p_map != "" else str(Settings.map_id))
 	region_id = DriveRegion.resolve(p_region if p_region != "" else DriveRegion.DEFAULT_ID)
 	weather = p_weather if WEATHERS.has(p_weather) else DriveRegion.default_weather(region_id)
 	atmosphere = p_atmosphere if ATMOSPHERES.has(p_atmosphere) else DriveRegion.default_atmosphere(region_id)
@@ -66,6 +69,12 @@ func _cycle_atmosphere(step: int) -> void:
 	_refresh()
 
 
+func _cycle_map(step: int) -> void:
+	var index: int = DriveMap.ORDER.find(map_id)
+	map_id = DriveMap.ORDER[(index + step + DriveMap.ORDER.size()) % DriveMap.ORDER.size()]
+	_refresh()
+
+
 func _cycle_car(step: int) -> void:
 	var index: int = CarModel.STYLES.find(car_style)
 	car_style = CarModel.STYLES[(index + step + CarModel.STYLES.size()) % CarModel.STYLES.size()]
@@ -78,6 +87,7 @@ func _refresh() -> void:
 	_weather_label.text = L10n.t("weather_%s" % weather)
 	_atmosphere_label.text = L10n.t("atm_%s" % atmosphere)
 	_car_label.text = L10n.t("car_%s" % car_style)
+	_map_label.text = L10n.t("map_%s" % map_id)
 
 
 func _build() -> void:
@@ -121,6 +131,7 @@ func _build() -> void:
 	var rows: VBoxContainer = VBoxContainer.new()
 	rows.add_theme_constant_override("separation", 8)
 	box.add_child(rows)
+	_map_label = _selector_row(rows, L10n.t("start_map"), func() -> void: _cycle_map(-1), func() -> void: _cycle_map(1))
 	_region_label = _selector_row(rows, L10n.t("start_region"), func() -> void: _cycle_region(-1), func() -> void: _cycle_region(1))
 	_weather_label = _selector_row(rows, L10n.t("start_weather"), func() -> void: _cycle_weather(-1), func() -> void: _cycle_weather(1))
 	_atmosphere_label = _selector_row(rows, L10n.t("start_time"), func() -> void: _cycle_atmosphere(-1), func() -> void: _cycle_atmosphere(1))
@@ -202,4 +213,4 @@ func _style_button(button: Button, font_size: int) -> void:
 
 
 func _on_start_pressed() -> void:
-	start_requested.emit(region_id, weather, atmosphere, car_style)
+	start_requested.emit(region_id, weather, atmosphere, car_style, map_id)
