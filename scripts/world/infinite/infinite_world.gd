@@ -1,0 +1,256 @@
+class_name InfiniteWorld
+extends Node3D
+## Core of the infinite procedural world: an endless serpentine road, biome
+## blending and a 5x5 ring of deterministic chunks streamed around a focus.
+
+const BIOME_COUNT: int = 3
+const DRY_TINT: Color = Color(0.86, 0.90, 0.98)
+
+var chunk_size: float = 96.0
+var cells: int = 16
+var load_radius: int = 2
+var snow_level: float = 0.0
+
+var road: InfiniteRoadField = InfiniteRoadField.new()
+var biome_field: InfiniteBiomeField = InfiniteBiomeField.new()
+
+var terrain_material: StandardMaterial3D
+var asphalt_material: StandardMaterial3D
+var dirt_material: StandardMaterial3D
+var line_material: StandardMaterial3D
+var scenery_material: StandardMaterial3D
+
+var build_count: int = 0
+var build_ms_total: float = 0.0
+var build_ms_max: float = 0.0
+var build_times: Array[float] = []
+var last_build_ms: float = 0.0
+
+var _loaded: Dictionary = {}
+var _queue: Array[Vector2i] = []
+var _center: Vector2i = Vector2i(2147483, 2147483)
+var _root: Node3D
+var _builder: InfiniteChunkBuilder
+var _palettes: Array[Dictionary] = []
+
+
+func _ready() -> void:
+	if _builder == null:
+		_setup()
+
+
+func _setup() -> void:
+	road.base_height = Callable(self, "_base_height")
+	_palettes.clear()
+	for biome_id: String in InfiniteBiomeField.IDS:
+		var profile: Dictionary = DriveRegion.profile(biome_id)
+		_palettes.append({
+			"grass_a": profile["grass_a"] as Color,
+			"grass_b": profile["grass_b"] as Color,
+			"dry": profile["dry"] as Color,
+			"sand": profile["sand"] as Color,
+			"slope": profile["slope"] as Color,
+			"high": profile["high"] as Color,
+			"pine": DriveRegion.colors(biome_id, "pine_foliage"),
+			"oak": DriveRegion.colors(biome_id, "oak_foliage"),
+		})
+	terrain_material = StandardMaterial3D.new()
+	terrain_material.vertex_color_use_as_albedo = true
+	terrain_material.roughness = 0.96
+	terrain_material.metallic = 0.0
+	terrain_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	asphalt_material = ProcTex.material("asphalt").duplicate() as StandardMaterial3D
+	asphalt_material.albedo_color = Color("69707a")
+	dirt_material = ProcTex.material("dirt").duplicate() as StandardMaterial3D
+	dirt_material.albedo_color = Color("a3855f")
+	line_material = StandardMaterial3D.new()
+	line_material.albedo_color = Color("efe6cf")
+	line_material.vertex_color_use_as_albedo = true
+	line_material.roughness = 0.8
+	line_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	line_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	scenery_material = StandardMaterial3D.new()
+	scenery_material.vertex_color_use_as_albedo = true
+	scenery_material.roughness = 0.9
+	scenery_material.metallic = 0.0
+	scenery_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_root = Node3D.new()
+	_root.name = "Chunks"
+	add_child(_root)
+	_builder = InfiniteChunkBuilder.new(self)
+
+
+## Public API ---------------------------------------------------------------
+
+func stream_update(focus_pos: Vector3) -> void:
+	if _builder == null:
+		_setup()
+	var center: Vector2i = Vector2i(floori(focus_pos.x / chunk_size), floori(focus_pos.z / chunk_size))
+	if center != _center:
+		_center = center
+		_free_outside()
+		_rebuild_queue()
+	if _queue.is_empty():
+		return
+	_build_next()
+
+
+func height_at(x: float, z: float) -> float:
+	return _height_with_weights(x, z, biome_field.weights(x, z))
+
+
+func surface_at(x: float, z: float, base_surface: String = "grass") -> String:
+	var lat: float = road.lateral(x, z)
+	if lat <= InfiniteRoadField.ROAD_HALF:
+		return "asphalt"
+	if lat <= InfiniteRoadField.ROAD_HALF + InfiniteRoadField.SHOULDER + 0.35:
+		return "dirt"
+	return base_surface
+
+
+func road_point(z: float) -> Dictionary:
+	return road.road_point(z)
+
+
+func nearest_road(pos: Vector3) -> Dictionary:
+	return road.nearest_road(pos)
+
+
+func biome_at(x: float, z: float) -> String:
+	return biome_field.biome_at(x, z)
+
+
+func loaded_chunk_count() -> int:
+	return _loaded.size()
+
+
+func is_chunk_loaded(c: Vector2i) -> bool:
+	return _loaded.has(c)
+
+
+func chunk_node(c: Vector2i) -> Node3D:
+	return _loaded.get(c) as Node3D
+
+
+func set_snow_level(level: float) -> void:
+	snow_level = clampf(level, 0.0, 1.0)
+	if terrain_material != null:
+		terrain_material.albedo_color = Color.WHITE.lerp(DRY_TINT, snow_level)
+		terrain_material.roughness = lerpf(0.96, 0.78, snow_level)
+
+
+## Terrain math -------------------------------------------------------------
+
+func _base_height(x: float, z: float) -> float:
+	var w: Vector3 = biome_field.weights(x, z)
+	var amp: float = w.x * 1.0 + w.y * 1.7 + w.z * 0.55
+	var h: float = 3.4 * sin(x * 0.0082 + 0.4) * cos(z * 0.0071 - 0.7)
+	h += 1.8 * sin((x * 0.62 + z * 0.78) * 0.0115 + 1.2)
+	h += 0.8 * sin((-x * 0.55 + z * 0.83) * 0.020 + 0.3)
+	var ridge: float = absf(sin(x * 0.021 + 1.4) * cos(z * 0.019 - 0.6)) * 5.0 * w.y
+	return h * amp + ridge
+
+
+func _height_with_weights(x: float, z: float, w: Vector3) -> float:
+	var amp: float = w.x * 1.0 + w.y * 1.7 + w.z * 0.55
+	var h: float = 3.4 * sin(x * 0.0082 + 0.4) * cos(z * 0.0071 - 0.7)
+	h += 1.8 * sin((x * 0.62 + z * 0.78) * 0.0115 + 1.2)
+	h += 0.8 * sin((-x * 0.55 + z * 0.83) * 0.020 + 0.3)
+	var ridge: float = absf(sin(x * 0.021 + 1.4) * cos(z * 0.019 - 0.6)) * 5.0 * w.y
+	var base: float = h * amp + ridge
+	var lat: float = road.lateral(x, z)
+	if lat < InfiniteRoadField.CARVE_END:
+		var blend: float = smoothstep(InfiniteRoadField.CARVE_END, InfiniteRoadField.CARVE_START, lat)
+		base = lerpf(base, road.road_y(z) - 0.16, blend)
+	return base
+
+
+func ground_color(x: float, z: float, h: float, w: Vector3) -> Color:
+	var noise: float = 0.5 + 0.5 * sin(x * 0.041 + sin(z * 0.037) * 2.0) * cos(z * 0.029 - x * 0.013)
+	var high_t: float = smoothstep(8.0, 16.0, h) * 0.65
+	var result: Color = Color(0.0, 0.0, 0.0)
+	for i: int in range(BIOME_COUNT):
+		var wi: float = w[i]
+		if wi <= 0.001:
+			continue
+		var pal: Dictionary = _palettes[i]
+		var lush: Color = (pal["grass_a"] as Color).lerp(pal["grass_b"] as Color, noise)
+		lush = lush.lerp(pal["high"] as Color, high_t)
+		result += lush * wi
+	return result
+
+
+func slope_color(w: Vector3) -> Color:
+	var result: Color = Color(0.0, 0.0, 0.0)
+	for i: int in range(BIOME_COUNT):
+		var wi: float = w[i]
+		if wi <= 0.001:
+			continue
+		result += (_palettes[i]["slope"] as Color) * wi
+	return result
+
+
+## Blended chunk palette for a (roughly constant) biome weight vector.
+func chunk_palette(w: Vector3) -> Dictionary:
+	var result: Dictionary = {}
+	for key: String in ["grass_a", "grass_b", "high", "slope"]:
+		var c: Color = Color(0.0, 0.0, 0.0)
+		for i: int in range(BIOME_COUNT):
+			var wi: float = w[i]
+			if wi > 0.001:
+				c += (_palettes[i][key] as Color) * wi
+		result[key] = c
+	return result
+
+
+func palette(index: int) -> Dictionary:
+	return _palettes[index]
+
+
+## Streaming internals ------------------------------------------------------
+
+func _free_outside() -> void:
+	var remove: Array[Vector2i] = []
+	for key: Vector2i in _loaded.keys():
+		if maxi(absi(key.x - _center.x), absi(key.y - _center.y)) > load_radius:
+			remove.append(key)
+	for key: Vector2i in remove:
+		var node: Node3D = _loaded.get(key) as Node3D
+		_loaded.erase(key)
+		if node != null and is_instance_valid(node):
+			node.queue_free()
+
+
+func _rebuild_queue() -> void:
+	_queue.clear()
+	for dz: int in range(-load_radius, load_radius + 1):
+		for dx: int in range(-load_radius, load_radius + 1):
+			var key: Vector2i = Vector2i(_center.x + dx, _center.y + dz)
+			if not _loaded.has(key):
+				_queue.append(key)
+	_queue.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		var da: int = (a.x - _center.x) * (a.x - _center.x) + (a.y - _center.y) * (a.y - _center.y)
+		var db: int = (b.x - _center.x) * (b.x - _center.x) + (b.y - _center.y) * (b.y - _center.y)
+		return da < db
+	)
+
+
+func _build_next() -> void:
+	while not _queue.is_empty():
+		var key: Vector2i = _queue.pop_front()
+		if _loaded.has(key):
+			continue
+		if maxi(absi(key.x - _center.x), absi(key.y - _center.y)) > load_radius:
+			continue
+		var t0: int = Time.get_ticks_usec()
+		var node: Node3D = _builder.build(key)
+		var elapsed: float = float(Time.get_ticks_usec() - t0) / 1000.0
+		node.position = Vector3.ZERO
+		_root.add_child(node)
+		_loaded[key] = node
+		build_count += 1
+		build_ms_total += elapsed
+		build_times.append(elapsed)
+		last_build_ms = elapsed
+		build_ms_max = maxf(build_ms_max, elapsed)
+		return
