@@ -27,7 +27,9 @@ const PLAYER_LANE_REACH: float = 2.2
 const START_GAP: float = 42.0
 const SPAWN_SPACING: float = 26.0
 const RECYCLE_BEHIND: float = 240.0
-const RECYCLE_AHEAD: float = 320.0
+const RECYCLE_AHEAD: float = 340.0
+const SPAWN_AHEAD: float = 240.0
+const SPAWN_BEHIND: float = 200.0
 const MAX_CARS: int = 8
 const RIDE_HEIGHT: float = 0.645
 const WHEEL_RADIUS: float = 0.34
@@ -168,14 +170,15 @@ func _physics_process(delta: float) -> void:
 		car.body.global_transform = _sample(car.progress)
 
 
-## Brings a car that fell far behind the player back ahead of them (or one that
-## drifted far ahead back into the neighbourhood), so traffic stays around.
+## Brings a car that fell far behind the player back well ahead of them (or one
+## that drifted far ahead back behind), always outside the visible range, so
+## traffic stays around without popping in front of the camera.
 func _recycle(car: TrafficCar, player_z: float) -> void:
 	if car.progress < player_z - RECYCLE_BEHIND:
-		car.progress = player_z + START_GAP + float(car.index) * SPAWN_SPACING
+		car.progress = player_z + SPAWN_AHEAD + float(car.index) * SPAWN_SPACING
 		car.speed = car.cruise
 	elif car.progress > player_z + RECYCLE_AHEAD:
-		car.progress = player_z + START_GAP + float(car.index) * SPAWN_SPACING
+		car.progress = player_z - SPAWN_BEHIND - float(car.index) * SPAWN_SPACING
 		car.speed = car.cruise
 	car.body.global_transform = _sample(car.progress)
 

@@ -35,7 +35,30 @@ func build(key: Vector2i) -> Node3D:
 	_build_terrain(root, key)
 	_build_road(root, key)
 	_build_scenery(root, key)
+	_build_landmarks(root, key)
 	return root
+
+
+func _build_landmarks(root: Node3D, key: Vector2i) -> void:
+	var landmarks: InfiniteLandmarkField = world.landmarks
+	if landmarks == null:
+		return
+	var size: float = float(world.chunk_size)
+	var boxes: Array[AABB] = landmarks.build_chunk(root, Vector2(float(key.x) * size, float(key.y) * size), size, Callable(world, "height_at"), world.landmark_material)
+	if boxes.is_empty():
+		return
+	var body: StaticBody3D = StaticBody3D.new()
+	body.name = "LandmarkBody"
+	body.set_meta("surface", "dirt")
+	body.set_meta("kind", "building")
+	for box: AABB in boxes:
+		var shape: CollisionShape3D = CollisionShape3D.new()
+		var cuboid: BoxShape3D = BoxShape3D.new()
+		cuboid.size = box.size
+		shape.shape = cuboid
+		shape.position = box.get_center()
+		body.add_child(shape)
+	root.add_child(body)
 
 
 ## Terrain ------------------------------------------------------------------

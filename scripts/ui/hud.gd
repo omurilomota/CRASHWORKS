@@ -21,6 +21,7 @@ var touch_steer: float = 0.0
 var touch_throttle: bool = false
 var touch_brake: bool = false
 var touch_handbrake: bool = false
+var touch_boost: bool = false
 
 var _speed_label: Label
 var _unit_label: Label
@@ -38,6 +39,8 @@ var _right_button: Button
 var _gas_button: Button
 var _brake_button: Button
 var _hand_button: Button
+var _boost_button: Button
+var race_gauge: RaceGauge
 var _showing_touch: bool = false
 var _damage_label: Label
 var _damage_fill: ColorRect
@@ -52,6 +55,7 @@ func _ready() -> void:
 	_build_speed()
 	_build_damage()
 	_build_drift()
+	_build_race()
 	_build_buttons()
 	_build_toast()
 	_build_hint()
@@ -141,6 +145,19 @@ func _build_drift() -> void:
 	add_child(_drift_label)
 
 
+func _build_race() -> void:
+	race_gauge = RaceGauge.new()
+	race_gauge.name = "RaceGauge"
+	_place(race_gauge, 1.0, 1.0, 1.0, 1.0, -264.0, -204.0, -24.0, -24.0)
+	add_child(race_gauge)
+
+
+## RPM arc, speed, gear and boost bar, pushed from the car every frame.
+func set_race(rpm_ratio: float, gear: int, speed_kmh: float, boost_amount: float, boost_active: bool) -> void:
+	if race_gauge != null:
+		race_gauge.set_state(rpm_ratio, gear, speed_kmh, boost_amount, boost_active)
+
+
 func _build_buttons() -> void:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.anchor_left = 1.0
@@ -226,6 +243,11 @@ func _build_touch() -> void:
 	_hand_button.button_down.connect(func() -> void: touch_handbrake = true)
 	_hand_button.button_up.connect(func() -> void: touch_handbrake = false)
 	_touch_root.add_child(_hand_button)
+	_boost_button = _flat_button(L10n.t("touch_boost"), Vector2(104.0, 50.0), 14)
+	_place(_boost_button, 1.0, 1.0, 1.0, 1.0, -116.0, -264.0, -12.0, -214.0)
+	_boost_button.button_down.connect(func() -> void: touch_boost = true)
+	_boost_button.button_up.connect(func() -> void: touch_boost = false)
+	_touch_root.add_child(_boost_button)
 
 
 func _place(control: Control, l: float, t: float, r: float, b: float, ol: float, ot: float, or_: float, ob: float) -> void:

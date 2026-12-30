@@ -9,8 +9,10 @@ const SPAWN_LIFT: float = 0.62
 const SPAWN_SEARCH_STEPS: int = 240
 const SPAWN_SEARCH_STEP: float = 20.0
 const WARM_CHUNKS: int = 26
-const CLOUD_TILE: float = 760.0
-const CLOUD_COUNT: int = 34
+const CLOUD_TILE: float = 1600.0
+const CLOUD_COUNT: int = 120
+const CLOUD_DRIFT: Vector2 = Vector2(1.6, 0.4)
+const CLOUD_FADE_SPAN: float = 220.0
 
 var infinite: InfiniteWorld
 var network: InfiniteRoadProxy
@@ -32,6 +34,7 @@ var _cloud_bases: Array[Vector3] = []
 var _cloud_yaws: Array[float] = []
 var _cloud_scales: Array[float] = []
 var _cloud_anchor: Vector2 = Vector2(INF, INF)
+var _cloud_time: float = 0.0
 
 
 func _ready() -> void:
@@ -85,11 +88,24 @@ func _warm_chunks() -> void:
 		infinite.stream_update(focus)
 
 
-func stream_update(focus: Vector3) -> void:
+func stream_update(focus: Vector3, travel: Vector3 = Vector3.ZERO) -> void:
 	if infinite != null:
-		infinite.stream_update(focus)
-	if _clouds != null and _cloud_anchor.distance_to(Vector2(focus.x, focus.z)) > 12.0:
+		infinite.stream_update(focus, travel)
+	if _clouds != null and Engine.is_editor_hint():
 		_place_clouds(focus)
+		return
+	_cloud_anchor = Vector2(focus.x, focus.z)
+	if _clouds != null:
+		_place_clouds(focus)
+
+
+func _process(delta: float) -> void:
+	if _clouds == null or Engine.is_editor_hint():
+		return
+	if _cloud_anchor.x == INF:
+		return
+	_cloud_time += delta
+	_place_clouds(Vector3(_cloud_anchor.x, 0.0, _cloud_anchor.y))
 
 
 ## A low-poly cloud layer that wraps around the focus, so the sky stays
@@ -132,13 +148,24 @@ func _cloud_mesh() -> ArrayMesh:
 	return st.commit()
 
 
+## Places every cloud on the nearest periodic copy of the sky tile around the
+## focus. Clouds drift slowly with the wind and shrink out well beyond the fog
+## before their tile wraps, so nothing ever jumps across the sky.
 func _place_clouds(focus: Vector3) -> void:
 	_cloud_anchor = Vector2(focus.x, focus.z)
+	if _clouds == null:
+		return
+	var drift: Vector2 = CLOUD_DRIFT * _cloud_time
 	for i: int in range(_cloud_bases.size()):
 		var base: Vector3 = _cloud_bases[i]
-		var x: float = base.x + CLOUD_TILE * roundf((focus.x - base.x) / CLOUD_TILE)
-		var z: float = base.z + CLOUD_TILE * roundf((focus.z - base.z) / CLOUD_TILE)
-		var basis: Basis = Basis(Vector3.UP, _cloud_yaws[i]).scaled(Vector3.ONE * _cloud_scales[i])
+		var bx: float = base.x + drift.x
+		var bz: float = base.z + drift.y
+		var x: float = bx + CLOUD_TILE * roundf((focus.x - bx) / CLOUD_TILE)
+		var z: float = bz + CLOUD_TILE * roundf((focus.z - bz) / CLOUD_TILE)
+		var flat: float = Vector2(x - focus.x, z - focus.z).length()
+		var fade: float = clampf((CLOUD_TILE * 0.5 - flat) / CLOUD_FADE_SPAN, 0.0, 1.0)
+		var scale: float = _cloud_scales[i] * fade
+		var basis: Basis = Basis(Vector3.UP, _cloud_yaws[i]).scaled(Vector3(scale, scale * 0.8, scale) if scale > 0.001 else Vector3.ONE * 0.001)
 		_clouds.multimesh.set_instance_transform(i, Transform3D(basis, Vector3(x, base.y, z)))
 
 

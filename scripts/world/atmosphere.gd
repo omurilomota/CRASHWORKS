@@ -370,6 +370,8 @@ func _apply_window_glow(level: float) -> void:
 	color.a = clamped * 0.94
 	window_glow_material.albedo_color = color
 	window_glow_node.visible = clamped > 0.01
+	if world != null and world.infinite != null and world.infinite.landmark_material != null:
+		world.infinite.landmark_material.set_shader_parameter("glow_energy", clamped * 2.4)
 
 
 func _apply_clouds(color: Color) -> void:

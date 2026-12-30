@@ -43,8 +43,9 @@ func snap() -> void:
 	if target == null:
 		return
 	yaw = _target_yaw()
-	smooth_pos = _desired_position(yaw, 0.0)
-	smooth_look = target.global_position + Vector3(0.0, float(MODES[mode_index]["look_height"]), 0.0)
+	var origin: Vector3 = _car_pose().origin
+	smooth_pos = _desired_position(yaw, 0.0, origin)
+	smooth_look = origin + Vector3(0.0, float(MODES[mode_index]["look_height"]), 0.0)
 	current_fov = float(MODES[mode_index]["fov"])
 	_initialized = true
 	_apply_transform()
@@ -64,16 +65,25 @@ func add_trauma(amount: float) -> void:
 	trauma = clampf(trauma + amount, 0.0, 1.0)
 
 
+## Render-time pose of the car: the physics tick would step in 60 Hz chunks and
+## make the camera jitter at higher frame rates, so the interpolated transform
+## (physics interpolation is on) is the one the camera follows.
+func _car_pose() -> Transform3D:
+	if target.has_method("get_global_transform_interpolated"):
+		return target.get_global_transform_interpolated()
+	return target.global_transform
+
+
 func _target_yaw() -> float:
-	var fwd: Vector3 = -target.global_transform.basis.z
+	var fwd: Vector3 = -_car_pose().basis.z
 	return atan2(-fwd.x, -fwd.z)
 
 
-func _desired_position(for_yaw: float, speed_extra: float) -> Vector3:
+func _desired_position(for_yaw: float, speed_extra: float, origin: Vector3) -> Vector3:
 	var mode: Dictionary = MODES[mode_index]
 	var offset: Vector3 = Vector3(0.0, float(mode["height"]), float(mode["distance"]) + speed_extra)
 	var rotated: Vector3 = Basis(Vector3.UP, for_yaw) * offset
-	return target.global_position + rotated
+	return origin + rotated
 
 
 func _process(delta: float) -> void:
@@ -92,15 +102,17 @@ func _process(delta: float) -> void:
 		_update_chase(delta, mode, speed, speed_kmh)
 
 	trauma = maxf(0.0, trauma - delta * 1.9)
-	current_fov = lerpf(current_fov, float(mode["fov"]) + clampf(speed_kmh / 130.0, 0.0, 1.0) * 8.5, 1.0 - exp(-3.5 * delta))
+	var boost_push: float = 5.5 if target.boost_active else 0.0
+	current_fov = lerpf(current_fov, float(mode["fov"]) + clampf(speed_kmh / 130.0, 0.0, 1.0) * 8.5 + boost_push, 1.0 - exp(-3.5 * delta))
 	camera.fov = current_fov
 	_apply_transform()
 
 
 func _update_hood(delta: float, mode: Dictionary) -> void:
-	var basis: Basis = target.global_transform.basis
-	var pos: Vector3 = target.global_position + basis * Vector3(0.0, float(mode["height"]), -float(mode["distance"]))
-	var look: Vector3 = target.global_position + basis * Vector3(0.0, float(mode["look_height"]), -12.0)
+	var pose: Transform3D = _car_pose()
+	var basis: Basis = pose.basis
+	var pos: Vector3 = pose.origin + basis * Vector3(0.0, float(mode["height"]), -float(mode["distance"]))
+	var look: Vector3 = pose.origin + basis * Vector3(0.0, float(mode["look_height"]), -12.0)
 	var blend: float = 1.0 - exp(-float(mode["lag"]) * delta)
 	smooth_pos = smooth_pos.lerp(pos, blend)
 	smooth_look = smooth_look.lerp(look, blend)
@@ -108,13 +120,15 @@ func _update_hood(delta: float, mode: Dictionary) -> void:
 
 
 func _update_chase(delta: float, mode: Dictionary, speed: float, speed_kmh: float) -> void:
+	var pose: Transform3D = _car_pose()
+	var origin: Vector3 = pose.origin
 	var target_yaw: float = _target_yaw()
 	var follow: float = float(mode["lag"])
 	yaw = lerp_angle(yaw, target_yaw, 1.0 - exp(-follow * delta))
 	var speed_extra: float = clampf(speed * 0.05, 0.0, 1.8)
-	var desired: Vector3 = _desired_position(yaw, speed_extra)
+	var desired: Vector3 = _desired_position(yaw, speed_extra, origin)
 	# Keep the camera out of terrain and buildings.
-	var pivot: Vector3 = target.global_position + Vector3(0.0, float(mode["look_height"]), 0.0)
+	var pivot: Vector3 = origin + Vector3(0.0, float(mode["look_height"]), 0.0)
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
 	if space != null:
 		var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(pivot, desired, 1)
@@ -129,7 +143,11 @@ func _update_chase(delta: float, mode: Dictionary, speed: float, speed_kmh: floa
 			desired.y = maxf(desired.y, pivot.y - 0.4)
 	# Smooth position and look point with a speed-aware response.
 	var response: float = 1.0 - exp(-(5.2 + clampf(speed_kmh / 60.0, 0.0, 3.0)) * delta)
+	var previous_y: float = smooth_pos.y
 	smooth_pos = smooth_pos.lerp(desired, response)
+	# Vertical follow is damped slower so terrain bumps and suspension travel do
+	# not shake the whole frame.
+	smooth_pos.y = lerpf(previous_y, desired.y, 1.0 - exp(-3.0 * delta))
 	var look_target: Vector3 = pivot + target.linear_velocity * 0.22
 	smooth_look = smooth_look.lerp(look_target, 1.0 - exp(-7.0 * delta))
 	# Body motion feedback: subtle roll matching lateral grip.

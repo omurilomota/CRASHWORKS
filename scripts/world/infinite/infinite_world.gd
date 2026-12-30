@@ -2,7 +2,9 @@
 class_name InfiniteWorld
 extends Node3D
 ## Core of the infinite procedural world: an endless serpentine road, biome
-## blending and a 5x5 ring of deterministic chunks streamed around a focus.
+## blending and a deterministic chunk ring streamed around a focus. The ring is
+## 5x5 and one extra strip is pre-built ahead of the direction of travel, so the
+## road pops in further down the view instead of at the ring edge.
 
 const BIOME_COUNT: int = 3
 const TERRAIN_SHADER: Shader = preload("res://scripts/world/infinite/terrain_snow.gdshader")
@@ -10,12 +12,15 @@ const TERRAIN_SHADER: Shader = preload("res://scripts/world/infinite/terrain_sno
 var chunk_size: float = 96.0
 var cells: int = 16
 var load_radius: int = 2
+var ahead_radius: int = 3
 var snow_level: float = 0.0
 
 var road: InfiniteRoadField = InfiniteRoadField.new()
 var biome_field: InfiniteBiomeField = InfiniteBiomeField.new()
+var landmarks: InfiniteLandmarkField = InfiniteLandmarkField.new()
 
 var terrain_material: ShaderMaterial
+var landmark_material: ShaderMaterial
 var asphalt_material: StandardMaterial3D
 var dirt_material: StandardMaterial3D
 var line_material: StandardMaterial3D
@@ -29,6 +34,7 @@ var last_build_ms: float = 0.0
 
 var _loaded: Dictionary = {}
 var _queue: Array[Vector2i] = []
+var _travel: Vector2 = Vector2.ZERO
 var _center: Vector2i = Vector2i(2147483, 2147483)
 var _root: Node3D
 var _builder: InfiniteChunkBuilder
@@ -74,6 +80,21 @@ func _setup() -> void:
 	scenery_material.roughness = 0.9
 	scenery_material.metallic = 0.0
 	scenery_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	landmark_material = ShaderMaterial.new()
+	landmark_material.shader = Shader.new()
+	landmark_material.shader.code = """
+shader_type spatial;
+render_mode cull_disabled;
+uniform vec3 glow_color : source_color = vec3(1.0, 0.82, 0.52);
+uniform float glow_energy = 0.0;
+void fragment() {
+	bool pane = COLOR.a < 0.9;
+	ALBEDO = pane ? vec3(0.33, 0.43, 0.52) : COLOR.rgb;
+	ROUGHNESS = pane ? 0.2 : 0.9;
+	METALLIC = pane ? 0.2 : 0.0;
+	EMISSION = pane ? glow_color * glow_energy : vec3(0.0);
+}
+"""
 	_root = Node3D.new()
 	_root.name = "Chunks"
 	add_child(_root)
@@ -82,10 +103,24 @@ func _setup() -> void:
 
 ## Public API ---------------------------------------------------------------
 
-func stream_update(focus_pos: Vector3) -> void:
+## Streams the chunk ring around `focus_pos`. `travel` is the direction of
+## travel (world XZ, any length); the strip one ring further along it is built
+## ahead of everything else so the world appears before the player reaches it.
+func stream_update(focus_pos: Vector3, travel: Vector3 = Vector3.ZERO) -> void:
 	if _builder == null:
 		_setup()
 	var center: Vector2i = Vector2i(floori(focus_pos.x / chunk_size), floori(focus_pos.z / chunk_size))
+	var next_travel: Vector2 = Vector2(travel.x, travel.z)
+	if next_travel.length_squared() > 0.0001:
+		next_travel = next_travel.normalized()
+		if _travel.dot(next_travel) < 0.7:
+			_travel = next_travel
+			_free_outside()
+			_rebuild_queue()
+	elif _travel != Vector2.ZERO:
+		_travel = Vector2.ZERO
+		_free_outside()
+		_rebuild_queue()
 	if center != _center:
 		_center = center
 		_free_outside()
@@ -214,10 +249,26 @@ func palette(index: int) -> Dictionary:
 
 ## Streaming internals ------------------------------------------------------
 
+## True when a chunk belongs to the live set: the square ring around the focus
+## plus the pre-built strip along the direction of travel.
+func _wanted(key: Vector2i) -> bool:
+	var dx: int = key.x - _center.x
+	var dz: int = key.y - _center.y
+	var ring: int = maxi(absi(dx), absi(dz))
+	if ring <= load_radius:
+		return true
+	if ring > ahead_radius or _travel == Vector2.ZERO:
+		return false
+	if ahead_radius <= load_radius:
+		return false
+	var length: float = sqrt(float(dx * dx + dz * dz))
+	return (float(dx) * _travel.x + float(dz) * _travel.y) / maxf(length, 0.001) > 0.55
+
+
 func _free_outside() -> void:
 	var remove: Array[Vector2i] = []
 	for key: Vector2i in _loaded.keys():
-		if maxi(absi(key.x - _center.x), absi(key.y - _center.y)) > load_radius:
+		if not _wanted(key):
 			remove.append(key)
 	for key: Vector2i in remove:
 		var node: Node3D = _loaded.get(key) as Node3D
@@ -228,16 +279,28 @@ func _free_outside() -> void:
 
 func _rebuild_queue() -> void:
 	_queue.clear()
-	for dz: int in range(-load_radius, load_radius + 1):
-		for dx: int in range(-load_radius, load_radius + 1):
+	var extent: int = maxi(load_radius, ahead_radius)
+	for dz: int in range(-extent, extent + 1):
+		for dx: int in range(-extent, extent + 1):
 			var key: Vector2i = Vector2i(_center.x + dx, _center.y + dz)
-			if not _loaded.has(key):
+			if not _loaded.has(key) and _wanted(key):
 				_queue.append(key)
 	_queue.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
-		var da: int = (a.x - _center.x) * (a.x - _center.x) + (a.y - _center.y) * (a.y - _center.y)
-		var db: int = (b.x - _center.x) * (b.x - _center.x) + (b.y - _center.y) * (b.y - _center.y)
-		return da < db
+		return _queue_score(a) < _queue_score(b)
 	)
+
+
+## Ordering score: nearest ring first, and within a ring the chunks ahead of the
+## direction of travel come before the ones behind.
+func _queue_score(key: Vector2i) -> float:
+	var dx: float = float(key.x - _center.x)
+	var dz: float = float(key.y - _center.y)
+	var ring: float = maxf(absf(dx), absf(dz))
+	var ahead: float = 0.0
+	var length: float = sqrt(dx * dx + dz * dz)
+	if _travel != Vector2.ZERO and length > 0.001:
+		ahead = (dx * _travel.x + dz * _travel.y) / length
+	return ring - 0.4 * ahead
 
 
 func _build_next() -> void:
@@ -245,7 +308,7 @@ func _build_next() -> void:
 		var key: Vector2i = _queue.pop_front()
 		if _loaded.has(key):
 			continue
-		if maxi(absi(key.x - _center.x), absi(key.y - _center.y)) > load_radius:
+		if not _wanted(key):
 			continue
 		var t0: int = Time.get_ticks_usec()
 		var node: Node3D = _builder.build(key)
