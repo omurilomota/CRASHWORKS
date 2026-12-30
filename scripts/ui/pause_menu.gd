@@ -1,3 +1,4 @@
+@tool
 extends Control
 ## Pause overlay with the handful of actions the sandbox needs.
 

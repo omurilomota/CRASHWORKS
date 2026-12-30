@@ -1,3 +1,4 @@
+@tool
 extends Node3D
 ## OPEN DRIVE entry point: input, camera switching, reset, pause and audio/FX
 ## wiring for the driving sandbox.
@@ -30,6 +31,9 @@ var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 
 func _ready() -> void:
+	if Engine.is_editor_hint():
+		_preview_in_editor()
+		return
 	_rng.seed = 20261229
 	_setup_input_actions()
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -80,6 +84,26 @@ func _ready() -> void:
 		_resume_atmosphere = ""
 	else:
 		_open_menu()
+
+
+## Editor-only preview: frames the spawn with the real car and opens the menu so
+## main.tscn shows the world, the car and the interface instead of empty nodes.
+func _preview_in_editor() -> void:
+	set_process(false)
+	set_process_unhandled_input(false)
+	if world == null or car == null:
+		return
+	car.global_transform = world.spawn_transform()
+	hud.dismiss_intro()
+	start_menu.open(str(Settings.region_id), str(Settings.weather_preset), str(Settings.atmosphere_profile), str(Settings.car_style))
+	if camera_rig != null and camera_rig.get_node_or_null("EditorPreviewCamera") == null:
+		var preview_camera: Camera3D = Camera3D.new()
+		preview_camera.name = "EditorPreviewCamera"
+		preview_camera.fov = 68.0
+		camera_rig.add_child(preview_camera)
+		preview_camera.global_position = car.global_position + Vector3(0.0, 3.4, -8.5)
+		preview_camera.look_at(car.global_position + Vector3(0.0, 0.9, 5.0), Vector3.UP)
+		preview_camera.current = true
 
 
 func _setup_input_actions() -> void:

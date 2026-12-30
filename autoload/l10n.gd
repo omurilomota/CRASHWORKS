@@ -1,3 +1,4 @@
+@tool
 extends Node
 ## Minimal EN / PT-BR strings for the interface.
 

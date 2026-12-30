@@ -1,3 +1,4 @@
+@tool
 class_name DriveProps
 extends Node3D
 ## Light interactive scenery: cones, barrels, crates, hay bales, barriers and

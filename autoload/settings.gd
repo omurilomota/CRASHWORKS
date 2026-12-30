@@ -1,3 +1,4 @@
+@tool
 extends Node
 ## Small persistent preference store for OPEN DRIVE.
 
@@ -17,6 +18,8 @@ var _world_dirty: bool = false
 
 
 func _ready() -> void:
+	if Engine.is_editor_hint():
+		return
 	load_settings()
 
 

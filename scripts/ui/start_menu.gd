@@ -1,3 +1,4 @@
+@tool
 extends Control
 ## Start overlay: pick the region, the weather and the time of day, then drive.
 ## It never pauses the tree, so the world stays live behind the card.

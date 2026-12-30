@@ -1,3 +1,4 @@
+@tool
 class_name DriveColorGrade
 extends CanvasLayer
 ## Full-screen color grade drawn on layer 0 so it sits over the 3D view and

@@ -1,3 +1,4 @@
+@tool
 class_name DriveWorld
 extends Node3D
 ## Infinite procedural world for OPEN DRIVE. Chunks of terrain, road and scenery

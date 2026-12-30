@@ -1,3 +1,4 @@
+@tool
 extends Control
 ## Minimal driving HUD: speed, fading control hint, tiny top-right buttons,
 ## intro card and touch controls.
@@ -263,6 +264,8 @@ func _build_intro() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if Engine.is_editor_hint():
+		return
 	if event is InputEventScreenTouch:
 		if (event as InputEventScreenTouch).pressed:
 			if not _showing_touch:

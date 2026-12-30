@@ -1,3 +1,4 @@
+@tool
 class_name DriveAtmosphere
 extends Node
 ## Named atmosphere profiles (sky, sun, fog, tonemap, glow and screen grade)

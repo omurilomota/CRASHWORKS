@@ -1,3 +1,4 @@
+@tool
 class_name CarModel
 extends Node3D
 ## Low-poly car bodies for OPEN DRIVE: the CC0 Kenney Car Kit shells

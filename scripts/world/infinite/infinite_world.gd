@@ -1,3 +1,4 @@
+@tool
 class_name InfiniteWorld
 extends Node3D
 ## Core of the infinite procedural world: an endless serpentine road, biome
