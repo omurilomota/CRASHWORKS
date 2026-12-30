@@ -1,9 +1,9 @@
-# VALIDATION — OPEN DRIVE 0.4.0
+# VALIDATION — OPEN DRIVE 0.5.0
 
 Ambiente da validação: Windows x86_64, Godot **4.8.stable.official.6b1d9928d**,
 templates Web 4.8 instalados, Node 24, Chrome instalado, Python 3.14.
 
-## O que foi executado (rodada final, develop @ 0.4.0)
+## O que foi executado (rodada final, release/0.5.0)
 
 | Verificação | Comando | Resultado |
 | --- | --- | --- |
@@ -26,9 +26,11 @@ templates Web 4.8 instalados, Node 24, Chrome instalado, Python 3.14.
 | Deslize (combo, multiplicador, banco, recorde, HUD) | `test/drift_runner.tscn` | `DRIFT_FAILURES=0` (24 checks) |
 | Pesquisa do mundo infinito (bench headless) | `test/bench_infinite_headless.tscn` | `INFINITE_BENCH_FAILURES=0` (45 checks) |
 | Bench em janela do mundo infinito | `godot --path . --resolution 1280x720 test/bench_infinite_window.tscn` | `BENCH_FAILURES=0` — 100 FPS, 49 draws (7×7), 37 draws em streaming, 6,2 µs/raycast, pior frame de trabalho 6,30 ms |
-| Desempenho em janela real (1280×720, jogo completo) | `godot --path . --resolution 1280x720 test/perf_runner.tscn` | `PERF_FAILURES=0` — 100,0 FPS, máx. 343 draw calls, 623 objetos, 13 corpos ativos, física média 0,84 ms (máx. 5,76 ms) |
-| Capturas em janela real | `test/capture_runner.tscn -- --out=...` | 6 PNGs, 77 FPS, 248 draw calls, carro a 49 km/h |
-| Checagens estáticas | `python tools/validate.py` | `VALIDATE_FAILURES=0 (checks=169)` |
+| Desempenho em janela real (1280×720, jogo completo) | `godot --path . --resolution 1280x720 test/perf_runner.tscn` | `PERF_FAILURES=0` — 100,1 FPS, máx. 423 draw calls (orçamento 440), 873 objetos, 13 corpos ativos, física média 1,06 ms (máx. 14,12 ms no primeiro frame) |
+| Marcos, vilas e fazendas (layout, bioma, colisão, janelas, determinismo) | `test/landmark_runner.tscn` | `LANDMARK_FAILURES=0` (11 checks) |
+| Turbo e sensação de direção (rampas de pedal, boost, barra, câmbio, retorno ao centro) | `test/boost_runner.tscn` | `BOOST_FAILURES=0` (10 checks) |
+| Capturas em janela real | `test/capture_runner.tscn -- --out=... --z=720` | 6 PNGs, 69 FPS, 306 draw calls, carro a 54,6 km/h, HUD de painel visível |
+| Checagens estáticas | `python tools/validate.py` | `VALIDATE_FAILURES=0 (checks=184)` |
 | Export Web release | `--export-release "Web" build/index.html` | `index.pck` (~911 KB), `index.wasm` (~30,5 MB) |
 | Navegador real | Chrome headless + CDP (`web_check.mjs`) contra `tools/serve_web.py` | WebGL2 Compatibility; 0 exceções; menu (4 seletores), direção, câmera, resize 900×600, pausa e reset |
 | Export Windows | `--export-release "Windows Desktop" build/windows/open_drive.exe` | executável único (~100 MB) gerado |
@@ -91,6 +93,32 @@ no segundo; 30 frames de correção dentro da graça mantêm o combo; 1,5 s reto
 banca 59 pontos, marca recorde e grava em `user://open_drive.cfg`; o segundo
 combo soma sem repetir o aviso de recorde; colisão encurta a janela de graça.
 
+### Números da 0.5.0 (streaming, direção, turbo, marcos)
+
+- **Streaming**: faixa de pré-construção de 3 chunks à frente do trajeto,
+  trânsito reciclado a 240 m à frente / 200 m atrás, nuvens em tile de 1600 m
+  com deriva e fade no wrap, câmera presa à transformação interpolada do carro.
+- **Turbo (`boost_runner`)**: acelerador vai de 0,17 (0,05 s) a 1,00 (1 s) e
+  volta a 0,00 meio segundo depois de soltar; Shift ativo leva o carro a
+  87,9 km/h em 4 s contra 63,7 km/h sem turbo; a barra cai de 1,00 a 0,10 em
+  3 s de rajada e volta para 0,44 em 2 s após soltar; soltar o volante leva o
+  esterço de 0,27 rad a 0,000 rad em 1,2 s; 3ª marcha a 87,9 km/h.
+- **Marcos (`landmark_runner`)**: sítios a cada 720 m ± 140 m, determinísticos,
+  os três biomas produzem conjuntos (costa 4, montanha 19, vale 13 num trecho de
+  36 sítios); malhas presentes no anel de spawn, nenhum vértice sobre a pista,
+  colisão própria por marco, janelas acendem à noite (`glow_energy` > 1) e
+  apagam de dia (0), pior construção de chunk < 12 ms.
+- **Draw calls**: 343 (0.4.0) → 423 com carros detalhados, HUD de painel e
+  marcos; orçamento do `perf_runner` subiu de 420 para 440, ainda a 100 FPS.
+
+### Evidências visuais (0.5.0)
+
+- `~/.capy/work/landmarks6/shot_1.png` — vale com carro, estrada e HUD de
+  painel (arco de rotações, marcha, barra de turbo) em janela real.
+- `~/.capy/work/car5/v3_01_coupe_rear.png` — estúdio do cupê com os detalhes
+  novos (spoiler, difusor, saias, barra de luzes).
+- `~/.capy/work/landmarks5/` — capturas do primeiro passe dos marcos.
+
 ### Evidências visuais (0.4.0)
 
 - `~/.capy/work/w4/fair_2.png` — estrada infinita com trânsito, nuvens novas,
@@ -115,11 +143,14 @@ combo soma sem repetir o aviso de recorde; colisão encurta a janela de graça.
 - **Firefox e Safari**: não testados. Só Chrome/Edge (Chromium) local.
 - `test/capture_runner`, `test/atmosphere_capture_runner`, `test/car_showcase_runner`,
   `test/bench_infinite_window` e `test/perf_runner` exigem janela.
-- **Sem construções no mundo infinito**: casas, vilas e marcos ainda não
-  existem; o brilho de janelas noturno da atmosfera fica pronto mas sem janelas
-  (`window_glow_mesh` confere 0 superfícies).
-- **Nuvens**: a camada low-poly acompanha o carro em período de 760 m, mas é
-  estática (não há deriva de vento).
+- **Modelos dos carros**: continuam sendo o Kenney Car Kit (CC0) com peças
+  procedurais extras; um modelo procedural próprio foi tentado e rejeitado na
+  revisão visual, e GLBs CC-BY de terceiros foram baixados mas não integrados
+  nesta versão (escala, materiais e nomes de rodas diferentes por modelo).
+- **Marcos**: são caixas e telhados low-poly com janelas e colisão; não têm
+  interior, LOD ou variação de telhado além do sorteio por sítio.
+- **Nuvens**: tile de 1600 m com deriva e fade no wrap; não há oclusão
+  volumétrica nem sombra projetada pelas nuvens.
 - **Dano, trânsito e deslize** foram ajustados por medições automáticas e
   capturas; falta sessão longa de jogo humano para calibrar a sensação.
 - **Nome**: "OPEN DRIVE" colide com a marca ASAM OpenDRIVE®; a auditoria de
