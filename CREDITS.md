@@ -1,8 +1,10 @@
 # CREDITS — OPEN DRIVE
 
 Estado atual (verificado em 2026-12-29, base `develop` 28a9bc4):
-**todo o conteúdo do OPEN DRIVE é próprio.** Não há modelos, texturas, fontes,
-sons, músicas, ícones ou trechos de código de terceiros no repositório.
+**todo o conteúdo do OPEN DRIVE é próprio, exceto os 12 WAVs de `audio/`**,
+que são gravações CC0 (e uma CC-BY 3.0) creditadas na seção
+[Áudio gravado](#áudio-gravado-cc0--cc-by-30). Não há modelos, texturas,
+fontes, músicas, ícones ou trechos de código de terceiros no repositório.
 
 ## Política de assets externos
 
@@ -30,7 +32,7 @@ sons, músicas, ícones ou trechos de código de terceiros no repositório.
 | Categoria | Origem | Autor / licença | Evidência |
 | --- | --- | --- | --- |
 | Código GDScript (`scripts/`, `autoload/`, `test/`) | Escrito para o OPEN DRIVE; reaproveita ideias e utilitários do CRASHWORKS, que é do mesmo autor e do mesmo repositório | Murilo Mota — MIT (`LICENSE`, © 2026) | `git log`; nenhum arquivo com cabeçalho de terceiros |
-| Áudio (10 WAVs em `audio/`) | Sintetizado offline por `tools/generate_audio.py` (só stdlib: `wave`, `math`, `random`, `struct`) | Próprio — MIT | Regenerar o script reproduz os 10 arquivos byte a byte (comparado por hash/PCM em 2026-12-29) |
+| Áudio (12 WAVs em `audio/`) | Gravações CC0 / CC-BY 3.0 editadas offline por `tools/generate_audio.py` | Ver seção [Áudio gravado](#áudio-gravado-cc0--cc-by-30) | Licenças e URLs de origem por arquivo na seção abaixo; fontes não ficam no repo, só os WAVs processados |
 | Ícone (`icon.svg`) | SVG vetorial escrito à mão (sol, colina, estrada) | Próprio — MIT | `icon.svg`, sem fontes ou bitmaps embutidos |
 | Malhas 3D (carro, terreno, estradas, construções, vegetação, props, FX) | 100% procedurais em runtime (`MeshKit`, `SurfaceTool`, `MultiMesh`, primitivas do Godot) | Próprio — MIT | Não há `.glb`, `.gltf`, `.obj`, `.fbx`, `.blend`, `.png`, `.jpg` ou `.exr` de arte no repo |
 | Texturas / sprites | Nenhuma; cores por vértice e materiais planos | — | `find . -name '*.png' -o -name '*.jpg' -o -name '*.webp'` vazio (fora de `.godot/`) |
@@ -44,6 +46,34 @@ Nenhum comentário de copyright de terceiros, link externo de asset ou arquivo
 binário sem origem foi encontrado no repositório (varredura por
 `copyright|license|http(s)://|third-party|credit` em `.gd`, `.py`, `.tscn`,
 `.tres`, `.cfg`, `.godot` e `.md`).
+
+## Áudio gravado (CC0 / CC-BY 3.0)
+
+Os 12 WAVs de `audio/` substituem a síntese antiga por gravações reais. Todos
+foram convertidos para mono, 22.05 kHz, 16-bit PCM; loops foram cortados e
+crossfaded (loop do arquivo inteiro) e todos passaram por normalização de pico.
+O script `tools/generate_audio.py` baixa cada fonte para um cache local
+(`~/.cache/open_drive_audio`), refaz o processamento e é reproduzível
+(`pip install numpy soundfile`; as fontes não são versionadas).
+
+| Arquivo | Autor | Origem | Licença | Modificações |
+| --- | --- | --- | --- | --- |
+| `engine_loop.wav` | domasx2 | https://opengameart.org/content/racing-car-engine-sound-loops (`loop_2.wav`) | CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) | reamostrado de 44.1 kHz, repetido em tile com crossfade de 0.10 s até 2.0 s, normalizado |
+| `skid_loop.wav` | audible-edge (Tom Haigh), edição de loop por qubodup (Iwan Gabovitch) | https://opengameart.org/content/car-tire-squeal-skid-loop (`tires_squal_loop.wav`) | **CC-BY 3.0** (https://creativecommons.org/licenses/by/3.0/) | reamostrado de 96 kHz/24-bit, 2.0 s dos 3.0 s, crossfade de 0.25 s, normalizado |
+| `wind_loop.wav` | IgnasD | https://opengameart.org/content/wind (`wind.zip`, `Wind.ogg`) | CC0 1.0 | reamostrado de 44.1 kHz, 3.0 s, crossfade de 0.40 s, normalizado |
+| `gravel_loop.wav` | seth-m | https://freesound.org/people/seth-m/sounds/341069/ (`gravel road`, preview HQ MP3) | CC0 1.0 | trecho de 2.5 s, mono, crossfade de 0.20 s, normalizado |
+| `ambient_loop.wav` | Thimras | https://opengameart.org/content/park-ambiences (`park_ambience_birds.wav`) | CC0 1.0 | trecho de 6.0 s a partir de 345 s, reamostrado de 48 kHz, crossfade de 0.75 s, normalizado |
+| `rain_loop.wav` | rubberduck | https://opengameart.org/content/40-cc0-water-splash-slime-sfx (`water-splash-slime-sfx.zip`, `loop_rain.ogg`) | CC0 1.0 | reamostrado de 48 kHz, 3.5 s, crossfade de 0.30 s, normalizado |
+| `snow_loop.wav` | IgnasD | https://opengameart.org/content/wind (`wind.zip`, `Wind2.ogg`) | CC0 1.0 | passa-baixa em 380 Hz sobre o vento, 3.0 s, crossfade de 0.50 s, normalizado (hush suave de neve) |
+| `splash.wav` | rubberduck | https://opengameart.org/content/40-cc0-water-splash-slime-sfx (`splash_08.ogg`) | CC0 1.0 | reamostrado de 48 kHz, cortado em 0.58 s, fade-in/out, normalizado |
+| `thud.wav` | Kenney (www.kenney.nl) | https://kenney.nl/assets/impact-sounds (`impactSoft_heavy_000.ogg`, espelho https://github.com/mge372585-png/kenney-audio-packs) | CC0 1.0 | reamostrado de 44.1 kHz, cortado em 0.50 s, normalizado |
+| `bump.wav` | Kenney (www.kenney.nl) | https://kenney.nl/assets/impact-sounds (`impactWood_medium_000.ogg`, mesmo espelho) | CC0 1.0 | reamostrado de 44.1 kHz, cortado em 0.29 s, normalizado |
+| `metal.wav` | Kenney (www.kenney.nl) | https://kenney.nl/assets/impact-sounds (`impactMetal_medium_000.ogg`, mesmo espelho) | CC0 1.0 | reamostrado de 44.1 kHz, cortado em 0.27 s, normalizado |
+| `click.wav` | Kenney (www.kenney.nl) | https://kenney.nl/assets/interface-sounds (`click_001.ogg`, mesmo espelho) | CC0 1.0 | reamostrado de 44.1 kHz, cortado em 0.07 s, normalizado |
+
+Crédito obrigatório da única fonte CC-BY: *"Car tire squeal skid loop" por
+audible-edge (Tom Haigh), loop edit por qubodup (Iwan Gabovitch), licença
+CC-BY 3.0, via OpenGameArt.*
 
 ## Como registrar um asset externo no futuro
 

@@ -1,241 +1,206 @@
 #!/usr/bin/env python3
-"""Synthesises OPEN DRIVE's small WAV sound set with the standard library.
+"""Builds OPEN DRIVE's WAV sound set from recorded CC0 / CC-BY sources.
 
-All files are 16-bit mono, 22.05 kHz, and loop cleanly by construction
-(frequencies are integer multiples of 1/duration). Run:
+Every sound in audio/ is cut, resampled, normalised and (for loops) crossfaded
+from a real recording catalogued in CREDITS.md. Source files are downloaded on
+first run into a local cache (override with OPEN_DRIVE_AUDIO_SRC) so later runs
+work offline. Requires numpy and soundfile (``pip install numpy soundfile``);
+the game itself only loads the committed 22.05 kHz mono 16-bit WAVs:
 
     python tools/generate_audio.py
 """
 from __future__ import annotations
 
-import math
-import random
-import struct
+import io
+import os
+import urllib.request
 import wave
+import zipfile
 from pathlib import Path
+
+import numpy as np
+import soundfile as sf
 
 RATE = 22050
 OUT = Path(__file__).resolve().parent.parent / "audio"
+CACHE = Path(os.environ.get("OPEN_DRIVE_AUDIO_SRC", Path.home() / ".cache" / "open_drive_audio"))
+USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) OpenDriveAudioBuild/1.0"
+
+SOURCES: dict[str, tuple[str, str]] = {
+    "engine": ("https://opengameart.org/sites/default/files/loop_2_0.wav", "loop_2.wav"),
+    "skid": ("https://opengameart.org/sites/default/files/tires_squal_loop.wav", "tires_squal_loop.wav"),
+    "wind_zip": ("https://opengameart.org/sites/default/files/wind.zip", "wind.zip"),
+    "gravel": ("https://cdn.freesound.org/previews/341/341069_3366749-hq.mp3", "gravel_road_341069.mp3"),
+    "ambient": ("https://opengameart.org/sites/default/files/park_ambience_birds.wav", "park_ambience_birds.wav"),
+    "water_zip": ("https://opengameart.org/sites/default/files/water-splash-slime-sfx.zip", "water-splash-slime-sfx.zip"),
+    "impact_zip": (
+        "https://raw.githubusercontent.com/mge372585-png/kenney-audio-packs/HEAD/kenney_impact-sounds.zip",
+        "kenney_impact-sounds.zip",
+    ),
+    "interface_zip": (
+        "https://raw.githubusercontent.com/mge372585-png/kenney-audio-packs/HEAD/kenney_interface-sounds.zip",
+        "kenney_interface-sounds.zip",
+    ),
+}
 
 
-def write_wav(name: str, samples: list[float], peak: float = 0.85) -> None:
-    top = max(1e-9, max(abs(s) for s in samples))
-    scale = peak / top
-    data = bytearray()
-    for s in samples:
-        v = int(max(-1.0, min(1.0, s * scale)) * 32767)
-        data += struct.pack("<h", v)
+def fetch(name: str) -> Path:
+    url, filename = SOURCES[name]
+    CACHE.mkdir(parents=True, exist_ok=True)
+    target = CACHE / filename
+    if target.is_file() and target.stat().st_size > 1024:
+        return target
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=120) as response:
+        target.write_bytes(response.read())
+    return target
+
+
+def member(archive: str, name: str) -> Path:
+    """Extracts one member of a cached zip next to it and returns its path."""
+    zip_path = fetch(archive)
+    target = zip_path.parent / f"{zip_path.stem}_{Path(name).name}"
+    if not target.is_file():
+        with zipfile.ZipFile(zip_path) as handle:
+            matches = [n for n in handle.namelist() if n.endswith(name)]
+            if not matches:
+                raise FileNotFoundError(f"{name} not in {zip_path.name}")
+            target.write_bytes(handle.read(matches[0]))
+    return target
+
+
+def load(path: Path) -> tuple[np.ndarray, int]:
+    data, rate = sf.read(str(path), dtype="float32")
+    if data.ndim > 1:
+        data = data.mean(axis=1)
+    return data, rate
+
+
+def lowpass(data: np.ndarray, rate: int, cutoff_hz: float, taps: int = 127) -> np.ndarray:
+    n = np.arange(taps) - (taps - 1) / 2.0
+    cutoff = cutoff_hz / rate
+    kernel = 2.0 * cutoff * np.sinc(2.0 * cutoff * n) * np.hamming(taps)
+    kernel /= kernel.sum()
+    return np.convolve(data, kernel, mode="same").astype(np.float32)
+
+
+def resample(data: np.ndarray, rate: int, target_rate: int = RATE) -> np.ndarray:
+    if rate == target_rate:
+        return data
+    if target_rate < rate:
+        data = lowpass(data, rate, target_rate * 0.45)
+    count = int(round(len(data) * target_rate / rate))
+    positions = np.arange(count) * (rate / target_rate)
+    return np.interp(positions, np.arange(len(data)), data).astype(np.float32)
+
+
+def tile(data: np.ndarray, total: int, fade: int) -> np.ndarray:
+    """Repeats a loopable clip with equal-power-free linear crossfades."""
+    step = max(1, len(data) - fade)
+    out = np.zeros(total + fade, dtype=np.float32)
+    k = 0
+    while k * step < total + fade:
+        chunk = data.copy()
+        chunk[:fade] *= np.linspace(0.0, 1.0, fade, dtype=np.float32)
+        chunk[-fade:] *= np.linspace(1.0, 0.0, fade, dtype=np.float32)
+        start = k * step
+        end = min(start + len(chunk), len(out))
+        out[start:end] += chunk[: end - start]
+        k += 1
+    return out[: total + fade]
+
+
+def loopify(data: np.ndarray, seconds: float, fade_s: float, peak: float) -> np.ndarray:
+    length = int(round(seconds * RATE))
+    fade = int(round(fade_s * RATE))
+    tail = tile(data, length, fade)
+    out = tail[:length].copy()
+    ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
+    out[:fade] = tail[:fade] * ramp + tail[length : length + fade] * (1.0 - ramp)
+    return normalize(out, peak)
+
+
+def normalize(data: np.ndarray, peak: float) -> np.ndarray:
+    top = float(np.max(np.abs(data)))
+    return data * (peak / max(top, 1e-9))
+
+
+def trim(data: np.ndarray, threshold: float = 0.004) -> np.ndarray:
+    loud = np.flatnonzero(np.abs(data) > threshold * float(np.max(np.abs(data))))
+    if loud.size == 0:
+        return data
+    start = max(0, int(loud[0]) - int(0.003 * RATE))
+    end = min(len(data), int(loud[-1]) + int(0.04 * RATE))
+    return data[start:end]
+
+
+def one_shot(data: np.ndarray, rate: int, seconds: float, peak: float) -> np.ndarray:
+    mono = resample(data, rate)
+    if len(mono) > int(seconds * RATE):
+        mono = mono[: int(seconds * RATE)]
+    mono = trim(mono)
+    fade_in = min(len(mono) // 8, int(0.002 * RATE))
+    fade_out = min(len(mono) // 2, int(0.02 * RATE))
+    mono[:fade_in] *= np.linspace(0.0, 1.0, fade_in, dtype=np.float32)
+    mono[-fade_out:] *= np.linspace(1.0, 0.0, fade_out, dtype=np.float32)
+    return normalize(mono, peak)
+
+
+def write_wav(name: str, samples: np.ndarray) -> None:
+    pcm = np.clip(samples, -1.0, 1.0)
+    data = np.round(pcm * 32767.0).astype("<i2").tobytes()
     OUT.mkdir(parents=True, exist_ok=True)
     with wave.open(str(OUT / f"{name}.wav"), "wb") as handle:
         handle.setnchannels(1)
         handle.setsampwidth(2)
         handle.setframerate(RATE)
-        handle.writeframes(bytes(data))
+        handle.writeframes(data)
 
 
-def periodic_noise(duration: float, seed: int, shape) -> list[float]:
-    """Seamless looping noise: filtered white noise with an end-to-start crossfade."""
-    rng = random.Random(seed)
-    total = int(RATE * duration)
-    fade = int(RATE * min(0.12, duration * 0.25))
-    raw = [rng.uniform(-1.0, 1.0) for _ in range(total + fade)]
-    low = 0.0
-    low2 = 0.0
-    shaped = [0.0] * (total + fade)
-    for i, x in enumerate(raw):
-        low += 0.18 * (x - low)
-        low2 += 0.02 * (x - low2)
-        shaped[i] = 0.55 * x + 0.9 * low + 1.6 * low2
-    out = shaped[:total]
-    for i in range(fade):
-        w = i / fade
-        out[i] = out[i] * w + shaped[total + i] * (1.0 - w)
-    return out
+def build() -> dict[str, np.ndarray]:
+    engine, engine_rate = load(fetch("engine"))
+    engine = resample(engine, engine_rate)
+    wind, wind_rate = load(member("wind_zip", "Wind.ogg"))
+    wind = resample(wind, wind_rate)
+    soft_wind, soft_wind_rate = load(member("wind_zip", "Wind2.ogg"))
+    soft_wind = lowpass(resample(soft_wind, soft_wind_rate), RATE, 380.0)
+    gravel, gravel_rate = load(fetch("gravel"))
+    gravel = resample(gravel[int(0.15 * gravel_rate) :], gravel_rate)
+    ambience, ambience_rate = load(fetch("ambient"))
+    ambience = ambience[int(345.0 * ambience_rate) :]
+    ambience = resample(ambience, ambience_rate)
+    rain, rain_rate = load(member("water_zip", "loop_rain.ogg"))
+    rain = resample(rain, rain_rate)
+    splash, splash_rate = load(member("water_zip", "splash_08.ogg"))
+    skid, skid_rate = load(fetch("skid"))
+    skid = resample(skid, skid_rate)
+    thud, thud_rate = load(member("impact_zip", "impactSoft_heavy_000.ogg"))
+    bump, bump_rate = load(member("impact_zip", "impactWood_medium_000.ogg"))
+    metal, metal_rate = load(member("impact_zip", "impactMetal_medium_000.ogg"))
+    click, click_rate = load(member("interface_zip", "click_001.ogg"))
 
-
-def engine_loop() -> list[float]:
-    duration = 1.0
-    total = int(RATE * duration)
-    base = 52.0
-    harmonics = [(1, 1.0), (2, 0.62), (3, 0.44), (4, 0.3), (5, 0.2), (6, 0.12), (8, 0.07)]
-    out = [0.0] * total
-    for i in range(total):
-        t = i / RATE
-        value = 0.0
-        for mult, amp in harmonics:
-            value += amp * math.sin(2.0 * math.pi * base * mult * t + 0.3 * mult)
-        lump = 0.82 + 0.18 * math.sin(2.0 * math.pi * 13.0 * t)
-        out[i] = value * lump
-    return out
-
-
-def skid_loop() -> list[float]:
-    duration = 0.8
-    raw = periodic_noise(duration, 11, None)
-    total = len(raw)
-    out = [0.0] * total
-    hp = 0.0
-    for i in range(total):
-        hp += 0.5 * (raw[i] - hp)
-        wobble = 0.72 + 0.28 * math.sin(2.0 * math.pi * 5.0 * i / RATE)
-        out[i] = (raw[i] - hp) * wobble
-    return out
-
-
-def wind_loop() -> list[float]:
-    duration = 3.0
-    raw = periodic_noise(duration, 23, None)
-    total = len(raw)
-    return [raw[i] * (0.65 + 0.35 * math.sin(2.0 * math.pi * (1.0 / duration) * i / RATE)) for i in range(total)]
-
-
-def gravel_loop() -> list[float]:
-    duration = 0.9
-    raw = periodic_noise(duration, 37, None)
-    total = len(raw)
-    return [raw[i] * (0.55 + 0.45 * abs(math.sin(2.0 * math.pi * 7.0 * i / RATE * duration))) for i in range(total)]
-
-
-def ambient_loop() -> list[float]:
-    duration = 12.0
-    total = int(RATE * duration)
-    wind = periodic_noise(duration, 5, None)
-    out = [wind[i] * 0.55 for i in range(total)]
-    rng = random.Random(3)
-    for _ in range(9):
-        start = rng.uniform(0.4, duration - 0.6)
-        base = rng.uniform(2100.0, 3100.0)
-        length = rng.uniform(0.07, 0.16)
-        sweep = rng.choice([-1.0, 1.0]) * rng.uniform(350.0, 800.0)
-        count = int(length * RATE)
-        start_i = int(start * RATE)
-        for k in range(count):
-            frac = k / count
-            env = math.sin(math.pi * frac) ** 2
-            freq = base + sweep * frac
-            out[start_i + k] += 0.22 * env * math.sin(2.0 * math.pi * freq * (k / RATE))
-    return out
-
-
-def rain_loop() -> list[float]:
-    duration = 3.0
-    raw = periodic_noise(duration, 41, None)
-    total = len(raw)
-    out = [0.0] * total
-    hp = 0.0
-    for i in range(total):
-        x = raw[i]
-        hp += 0.35 * (x - hp)
-        hiss = x - hp
-        t = i / RATE
-        swell = 0.72 + 0.28 * math.sin(2.0 * math.pi * (2.0 / duration) * t)
-        out[i] = (raw[i] * 0.45 + hiss * 1.1) * swell
-    rng = random.Random(47)
-    for _ in range(44):
-        center = rng.uniform(0.1, duration - 0.1)
-        length = rng.uniform(0.008, 0.02)
-        amp = rng.uniform(0.07, 0.2)
-        count = max(1, int(length * RATE))
-        start = int(center * RATE)
-        for k in range(count):
-            env = math.sin(math.pi * k / count) ** 2
-            idx = (start + k) % total
-            out[idx] += amp * env * rng.uniform(-1.0, 1.0)
-    return out
-
-
-def snow_loop() -> list[float]:
-    duration = 4.0
-    raw = periodic_noise(duration, 53, None)
-    total = len(raw)
-    out = [0.0] * total
-    low = 0.0
-    low2 = 0.0
-    for i in range(total):
-        low += 0.045 * (raw[i] - low)
-        low2 += 0.01 * (raw[i] - low2)
-        t = i / RATE
-        swell = 0.62 + 0.38 * math.sin(2.0 * math.pi * (1.0 / duration) * t)
-        out[i] = (low * 1.8 + low2 * 3.2) * swell
-    return out
-
-
-def splash() -> list[float]:
-    rng = random.Random(9)
-    duration = 0.55
-    total = int(RATE * duration)
-    out = [0.0] * total
-    lowpass = 0.0
-    for i in range(total):
-        t = i / RATE
-        env = min(1.0, t / 0.012) * math.exp(-t * 7.0)
-        noise = rng.uniform(-1.0, 1.0)
-        lowpass += 0.28 * (noise - lowpass)
-        out[i] = (lowpass * 1.3 + 0.7 * noise * max(0.0, 1.0 - t * 3.5)) * env
-        out[i] += 0.45 * math.sin(2.0 * math.pi * 165.0 * t) * math.exp(-t * 16.0)
-    return out
-
-
-def thud() -> list[float]:
-    rng = random.Random(13)
-    duration = 0.42
-    total = int(RATE * duration)
-    out = [0.0] * total
-    for i in range(total):
-        t = i / RATE
-        body = math.sin(2.0 * math.pi * (72.0 - 26.0 * t) * t) * math.exp(-t * 11.0)
-        click = rng.uniform(-1.0, 1.0) * math.exp(-t * 70.0) * 0.5
-        out[i] = body + click
-    return out
-
-
-def bump() -> list[float]:
-    rng = random.Random(19)
-    duration = 0.3
-    total = int(RATE * duration)
-    out = [0.0] * total
-    for i in range(total):
-        t = i / RATE
-        out[i] = 0.7 * math.sin(2.0 * math.pi * 96.0 * t) * math.exp(-t * 18.0)
-        out[i] += 0.4 * rng.uniform(-1.0, 1.0) * math.exp(-t * 45.0)
-    return out
-
-
-def metal() -> list[float]:
-    duration = 0.62
-    total = int(RATE * duration)
-    partials = [(392.0, 0.8, 9.0), (661.0, 0.6, 11.0), (1043.0, 0.5, 14.0), (1588.0, 0.35, 18.0), (2311.0, 0.22, 22.0)]
-    out = [0.0] * total
-    for i in range(total):
-        t = i / RATE
-        value = 0.0
-        for freq, amp, decay in partials:
-            value += amp * math.sin(2.0 * math.pi * freq * t) * math.exp(-t * decay)
-        out[i] = value + 0.3 * math.sin(2.0 * math.pi * 110.0 * t) * math.exp(-t * 30.0)
-    return out
-
-
-def click() -> list[float]:
-    duration = 0.07
-    total = int(RATE * duration)
-    return [math.sin(2.0 * math.pi * 1250.0 * i / RATE) * math.exp(-(i / RATE) * 90.0) for i in range(total)]
+    return {
+        "engine_loop": loopify(engine, 2.0, 0.10, 0.80),
+        "skid_loop": loopify(skid, 2.0, 0.25, 0.75),
+        "wind_loop": loopify(wind, 3.0, 0.40, 0.55),
+        "gravel_loop": loopify(gravel, 2.5, 0.20, 0.70),
+        "ambient_loop": loopify(ambience, 6.0, 0.75, 0.55),
+        "rain_loop": loopify(rain, 3.5, 0.30, 0.65),
+        "snow_loop": loopify(soft_wind, 3.0, 0.50, 0.50),
+        "splash": one_shot(splash, splash_rate, 0.60, 0.85),
+        "thud": one_shot(thud, thud_rate, 0.50, 0.90),
+        "bump": one_shot(bump, bump_rate, 0.33, 0.88),
+        "metal": one_shot(metal, metal_rate, 0.30, 0.88),
+        "click": one_shot(click, click_rate, 0.12, 0.80),
+    }
 
 
 def main() -> None:
-    write_wav("engine_loop", engine_loop(), 0.7)
-    write_wav("skid_loop", skid_loop(), 0.6)
-    write_wav("wind_loop", wind_loop(), 0.55)
-    write_wav("gravel_loop", gravel_loop(), 0.5)
-    write_wav("ambient_loop", ambient_loop(), 0.55)
-    write_wav("rain_loop", rain_loop(), 0.5)
-    write_wav("snow_loop", snow_loop(), 0.45)
-    write_wav("splash", splash(), 0.8)
-    write_wav("thud", thud(), 0.85)
-    write_wav("bump", bump(), 0.8)
-    write_wav("metal", metal(), 0.8)
-    write_wav("click", click(), 0.6)
-    names = ["engine_loop", "skid_loop", "wind_loop", "gravel_loop", "ambient_loop", "rain_loop", "snow_loop", "splash", "thud", "bump", "metal", "click"]
-    print(f"open drive audio: wrote {len(names)} wav files to {OUT}")
+    clips = build()
+    for name, samples in clips.items():
+        write_wav(name, samples)
+    total = sum((OUT / f"{name}.wav").stat().st_size for name in clips)
+    print(f"open drive audio: wrote {len(clips)} wav files to {OUT} ({total // 1024} KB)")
 
 
 if __name__ == "__main__":
