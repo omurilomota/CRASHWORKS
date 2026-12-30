@@ -223,3 +223,18 @@ func _run() -> void:
 			break
 	var neg_player_z: float = float(_project(car.global_position)["s"])
 	_check("negative_z_yields", neg_stopped and neg_player_z < -100.0 and traffic.collision_count == 0, "player z=%.0f stopped=%s at %.1f s" % [neg_player_z, str(neg_stopped), neg_elapsed])
+
+	# Recycling happens outside the visible range: jumping 500 m ahead must not
+	# drop a recycled car within 180 m in front of the player.
+	var far_z: float = float(_project(traffic.body_of(0).global_position)["s"]) + 500.0
+	car.reset_to(traffic.lane_transform(far_z))
+	await _wait(0.5)
+	var min_ahead: float = INF
+	var behind_count: int = 0
+	for i: int in range(traffic.car_count):
+		var dz: float = float(_project(traffic.body_of(i).global_position)["s"]) - far_z
+		if dz > 0.0:
+			min_ahead = minf(min_ahead, dz)
+		else:
+			behind_count += 1
+	_check("recycle_out_of_sight", min_ahead > 180.0 or behind_count == traffic.car_count, "closest ahead=%.0f m, behind=%d" % [min_ahead, behind_count])

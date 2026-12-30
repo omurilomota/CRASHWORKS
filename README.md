@@ -7,8 +7,30 @@ uma estrada que **não termina**, com trânsito leve, sem disputa, sem contratos
 sem progressão. Bater forte quebra o carro, mas **R** conserta e devolve à pista.
 Deslizar de lado rende pontos de deslize, sem punição.
 
-## O que há no jogo (0.4.0)
+## O que há no jogo (0.5.0)
 
+- **Streaming sem pop-in**: os chunks são montados à frente do trajeto (faixa
+  de 3 chunks na direção em que você está dirigindo, pontuada pelo ângulo de
+  câmera), a camada de nuvens cobre 1,6 km e faz *wrap* com deriva e fade em
+  vez de piscar, o trânsito recicla 240 m à frente / 200 m atrás e a câmera
+  segue a transformação interpolada do carro com acompanhamento vertical
+  amortecido.
+- **Vilas, fazendas e marcos**: a cada ~720 m (jitter de ±140 m) aparece um
+  conjunto determinístico conforme o bioma — casas com porta, telhado, chaminé
+  e janelas, celeiro e silo no vale e na montanha, moinho de vento na costa,
+  cercas ao longo do pátio — com colisão própria. As janelas ficam no mesmo
+  mesh do marco (um draw por marco) e acendem quentes à noite pelo shader.
+- **Direção e pedais mais macios**: curva de entrada do volante, acelerador e
+  freio com rampa (sem "on/off"), freio-motor, assistência de contra-esterço,
+  câmbio com marchas visíveis e retorno ao centro suave; a suspensão filtra o
+  terreno e a câmera não treme mais.
+- **Turbo de corrida (Shift) e HUD de painel**: barra de turbo que enche
+  dirigindo e gasta em rajada (mais torque e FOV mais aberto), arco de
+  rotações com ponteiro, número de marcha e barra de boost no canto inferior
+  direito. Botão de turbo também aparece no toque.
+- **Carros com mais detalhe**: sobre o Kenney Car Kit (CC0) entraram spoiler,
+  barra de luzes, difusor, saias laterais e maçanetas, mantendo o mesmo custo
+  de malha por carro.
 - **Mundo infinito em chunks**: a estrada é uma curva analítica que nunca acaba
   (varia suave em z, sem emenda nem cerca), e o terreno, a vegetação e a
   colisão são gerados em chunks de 96 m (grade 16×16) em volta do carro, com
@@ -72,6 +94,7 @@ rende pontos de deslize.
 | --- | --- |
 | Acelerar / frear / ré | **W S** ou **↑ ↓** |
 | Dirigir | **A D** ou **← →** |
+| Turbo (rajada) | **Shift** |
 | Freio de mão | **Espaço** |
 | Voltar para a estrada mais próxima e reparar o carro | **R** |
 | Alternar câmera (perseguidora, ampla, capô) | **C** |
@@ -110,6 +133,8 @@ godot --headless --path . test/region_runner.tscn
 godot --headless --path . test/traffic_runner.tscn
 godot --headless --path . test/damage_runner.tscn
 godot --headless --path . test/drift_runner.tscn
+godot --headless --path . test/landmark_runner.tscn
+godot --headless --path . test/boost_runner.tscn
 godot --headless --path . test/bench_infinite_headless.tscn
 
 # Probes que precisam de janela real

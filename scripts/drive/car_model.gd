@@ -282,6 +282,7 @@ func _emit_body(initial: bool) -> void:
 		"plate": _mat("plate"),
 	})
 	_build_parts(b)
+	_build_body_details(b)
 	var body: MeshInstance3D = b.instance(self, "Body", BODY_BATCHES)
 	if not initial:
 		move_child(body, 0)
@@ -291,6 +292,53 @@ func _append_batches(b: Builder, batches: Dictionary, materials: Dictionary) -> 
 	for key: String in batches:
 		if materials.has(key):
 			b.batch(key, materials[key] as Material, batches[key] as Dictionary)
+
+
+## Extra trim on the baked body: shadow sill, arch flares, door handles, a
+## full-width rear light bar and lower valances that dress up the rear view.
+func _build_body_details(b: Builder) -> void:
+	var paint: Material = _mat("paint")
+	var trim: Material = _mat("trim")
+	var chrome: Material = _mat("chrome")
+	var half: float = BODY_HALF_WIDTH
+	var z0: float = _body_bounds.position.z
+	var z1: float = _body_bounds.end.z
+	var y0: float = _body_bounds.position.y
+	for side: float in [-1.0, 1.0]:
+		# Sill skirts between the wheels and flares over each arch.
+		b.box("trim", trim, Vector3(0.045, 0.055, 1.15), Vector3(side * (half - 0.015), y0 + 0.06, 0.01), Vector3.ZERO, 0.012)
+		for wheel_z: float in [-1.34, 1.36]:
+			b.box("trim", trim, Vector3(0.05, 0.085, 0.56), Vector3(side * (half - 0.012), y0 + 0.24, wheel_z), Vector3.ZERO, 0.02)
+			b.box("trim", trim, Vector3(0.055, 0.06, 0.36), Vector3(side * (half - 0.020), y0 + 0.12, wheel_z - 0.42), Vector3(0.0, 0.0, 0.0), 0.015)
+			b.box("trim", trim, Vector3(0.055, 0.06, 0.36), Vector3(side * (half - 0.020), y0 + 0.12, wheel_z + 0.42), Vector3.ZERO, 0.015)
+		# Door handles and a thin mirror cap line.
+		b.box("chrome", chrome, Vector3(0.028, 0.028, 0.15), Vector3(side * (half + 0.004), y0 + 0.56, -0.32), Vector3.ZERO, 0.008)
+		b.box("chrome", chrome, Vector3(0.028, 0.028, 0.15), Vector3(side * (half + 0.004), y0 + 0.56, 0.42), Vector3.ZERO, 0.008)
+		# Paint shoulder line along the flank.
+		b.box("paint", paint, Vector3(0.02, 0.035, 2.10), Vector3(side * (half - 0.004), y0 + 0.44, 0.02), Vector3.ZERO, 0.008)
+	# Rear: light bar tying the lamps together, diffuser and a lip spoiler.
+	var tail_y: float = float(_tail_height())
+	b.box("trim", trim, Vector3(1.34, 0.045, 0.05), Vector3(0.0, tail_y, z1 - 0.055), Vector3.ZERO, 0.012)
+	b.box("trim", trim, Vector3(1.26, 0.10, 0.12), Vector3(0.0, y0 + 0.085, z1 - 0.02), Vector3.ZERO, 0.025)
+	b.box("paint", paint, Vector3(1.10, 0.035, 0.16), Vector3(0.0, _rear_deck_height(), z1 - 0.10), Vector3(-6.0, 0.0, 0.0), 0.015)
+	# Front: lower lip and grille frame.
+	b.box("trim", trim, Vector3(1.22, 0.085, 0.10), Vector3(0.0, y0 + 0.085, z0 + 0.02), Vector3.ZERO, 0.025)
+	b.box("chrome", chrome, Vector3(0.62, 0.028, 0.04), Vector3(0.0, _front_grille_height(), z0 - 0.015), Vector3.ZERO, 0.01)
+
+
+func _tail_height() -> float:
+	var anchors: Array = _kit.get("anchors", []) as Array
+	if anchors.size() >= 4:
+		return (anchors[2] as Vector3).y
+	return _body_bounds.position.y + _body_bounds.size.y * 0.5
+
+
+func _rear_deck_height() -> float:
+	return _body_bounds.position.y + _body_bounds.size.y * 0.78
+
+
+func _front_grille_height() -> float:
+	return _body_bounds.position.y + _body_bounds.size.y * 0.46
 
 
 func _build_parts(b: Builder) -> void:
@@ -355,7 +403,7 @@ func _build_roof_item(b: Builder, o: Vector3) -> void:
 				b.cyl("chrome", trim, 0.05, 0.035, Vector3(side * 0.60, post_top + 0.005, bar_z), Vector3(0.0, 0.0, 90.0), 10)
 		BodyStyle.HATCH:
 			# Tailgate spoiler over the rear glass.
-			var lid_z: float = _glass_bounds.end.z + 0.22
+			var lid_z: float = _glass_bounds.end.z + 0.14
 			b.box("paint", paint, Vector3(1.18, 0.035, 0.20), Vector3(0.0, roof - 0.02, lid_z) + o, Vector3(-8.0, 0.0, 0.0), 0.014)
 			b.box("paint", paint, Vector3(0.72, 0.05, 0.06), Vector3(0.0, roof - 0.045, lid_z - 0.10) + o, Vector3.ZERO, 0.018)
 		BodyStyle.VAN:
@@ -379,12 +427,13 @@ func _build_roof_item(b: Builder, o: Vector3) -> void:
 
 
 func _build_bumper(b: Builder, facing: float, o: Vector3) -> void:
-	var accent: Material = _mat("accent")
+	var accent: Material = _mat("paint")
 	var trim: Material = _mat("trim")
 	var end_z: float = (_body_bounds.position.z if facing < 0.0 else _body_bounds.end.z) - facing * 0.02
+	var accent_mat: Material = _mat("accent")
 	var y: float = _body_bounds.position.y + 0.085
 	for side: float in [-1.0, 1.0]:
-		b.box("accent", accent, Vector3(0.60, 0.11, 0.16), Vector3(side * 0.585, y, end_z) + o, Vector3.ZERO, 0.035)
+		b.box("accent", accent_mat, Vector3(0.60, 0.11, 0.16), Vector3(side * 0.585, y, end_z) + o, Vector3.ZERO, 0.035)
 	b.box("trim", trim, Vector3(0.46, 0.035, 0.10), Vector3(0.0, y - 0.045, end_z + facing * 0.03) + o, Vector3.ZERO, 0.012)
 
 
@@ -476,9 +525,11 @@ func _build_wheels() -> void:
 		_wheel_roots.append(root)
 		_wheel_spinners.append(spinner)
 	if body_style == BodyStyle.PICKUP:
+		var spare_batches: Dictionary = (_kit.get("wheel_left", {}) as Dictionary).duplicate()
+		spare_batches.erase("rim_dark")
 		var spare: MeshInstance3D = MeshInstance3D.new()
 		spare.name = "SpareTire"
-		spare.mesh = left_mesh
+		spare.mesh = _wheel_mesh(spare_batches)
 		spare.position = Vector3(-0.22, _body_bounds.position.y + 0.90, _glass_bounds.end.z + 0.48)
 		spare.rotation.z = deg_to_rad(90.0)
 		add_child(spare)

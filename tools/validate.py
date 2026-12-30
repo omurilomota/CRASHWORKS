@@ -36,6 +36,7 @@ REQUIRED = [
     "scripts/world/infinite/biome_field.gd",
     "scripts/world/infinite/chunk_builder.gd",
     "scripts/world/infinite/road_proxy.gd",
+    "scripts/world/infinite/landmark_field.gd",
     "scripts/world/infinite/terrain_snow.gdshader",
     "scripts/world/region.gd",
     "scripts/drive/car_kit.gd",
@@ -52,6 +53,7 @@ REQUIRED = [
     "scripts/fx/drive_fx.gd",
     "scripts/weather/weather_system.gd",
     "scripts/ui/hud.gd",
+    "scripts/ui/race_gauge.gd",
     "scripts/ui/pause_menu.gd",
     "scripts/ui/start_menu.gd",
     "scripts/art/mesh_kit.gd",
@@ -85,6 +87,10 @@ REQUIRED = [
     "test/damage_runner.tscn",
     "test/drift_runner.gd",
     "test/drift_runner.tscn",
+    "test/landmark_runner.gd",
+    "test/landmark_runner.tscn",
+    "test/boost_runner.gd",
+    "test/boost_runner.tscn",
     "test/perf_runner.gd",
     "test/bench_infinite_headless.gd",
     "test/bench_infinite_headless.tscn",
@@ -225,7 +231,7 @@ def main() -> int:
         ok(f"audio_registered:{name}", name in audio_manager)
 
     # Runners print a failures counter and use exit codes.
-    for runner in ["car_runner", "car_model_runner", "world_runner", "infinite_world_runner", "infinite_probe_runner", "drive_runner", "props_runner", "audio_runner", "atmosphere_runner", "weather_runner", "region_runner", "car_styles_runner", "traffic_runner", "physics_runner", "damage_runner", "drift_runner", "perf_runner", "bench_infinite_headless", "bench_infinite_window"]:
+    for runner in ["car_runner", "car_model_runner", "world_runner", "infinite_world_runner", "infinite_probe_runner", "drive_runner", "props_runner", "audio_runner", "atmosphere_runner", "weather_runner", "region_runner", "car_styles_runner", "traffic_runner", "physics_runner", "damage_runner", "drift_runner", "landmark_runner", "boost_runner", "perf_runner", "bench_infinite_headless", "bench_infinite_window"]:
         text = read(f"test/{runner}.gd")
         ok(f"runner:{runner}", "FAILURES=" in text and "quit(" in text)
 
@@ -237,10 +243,18 @@ def main() -> int:
     ok("infinite_research_numbers", "INFINITE_BENCH_FAILURES" in read("test/bench_infinite_headless.gd") and "fast_value_noise" in research and "HeightMapShape3D" in research)
     world_text = read("scripts/world/world.gd")
     ok("infinite_world_wired", "InfiniteWorld.new()" in world_text and "InfiniteRoadProxy.new()" in world_text and "stream_update" in world_text)
-    ok("infinite_streaming_in_main", "stream_update(car.global_position)" in read("scripts/main.gd"))
+    ok("infinite_streaming_in_main", "stream_update(car.global_position, car.linear_velocity)" in read("scripts/main.gd"))
     ok("infinite_biomes_change", all(f'"{biome}"' in read("scripts/world/infinite/biome_field.gd") for biome in ["vale_sereno", "alta_montanha", "costa_dourada"]) and "biome_at(" in read("scripts/world/infinite/biome_field.gd"))
     ok("infinite_cloud_layer", "CloudInstances" in world_text and "_place_clouds" in world_text)
     snow_shader = read("scripts/world/infinite/terrain_snow.gdshader")
+    car_text = read("scripts/drive/car.gd")
+    ok("boost_system", "boost_amount" in car_text and "BOOST_TORQUE" in car_text and "boost_input" in car_text)
+    ok("boost_hud", "RaceGauge" in read("scripts/ui/hud.gd") and "set_race(" in read("scripts/ui/hud.gd") and "set_race(" in read("scripts/main.gd"))
+    ok("drive_feel", "STEER_INPUT_CURVE" in car_text and "throttle_pedal" in car_text and "ASSIST_STEER_MAX" in car_text)
+    ok("camera_interpolated", "get_global_transform_interpolated" in read("scripts/camera/chase_camera.gd"))
+    ok("landmarks_wired", "InfiniteLandmarkField" in read("scripts/world/infinite/chunk_builder.gd") and "InfiniteLandmarkField.new()" in read("scripts/world/infinite/infinite_world.gd"))
+    ok("landmark_window_glow", "glow_energy" in read("scripts/world/atmosphere.gd") and "glow_energy" in read("scripts/world/infinite/infinite_world.gd"))
+    ok("stream_travel_strip", "ahead_radius" in read("scripts/world/infinite/infinite_world.gd") and "travel" in read("scripts/world/infinite/infinite_world.gd"))
     ok("snow_terrain_shader", "snow_level" in snow_shader and "mix(" in snow_shader and "COLOR.rgb" in snow_shader and "set_wet_level" in read("scripts/world/infinite/infinite_world.gd"))
     ok("cars_use_car_kit", "CarKit" in read("scripts/drive/car_model.gd"))
     drift = read("scripts/drive/drift_score.gd")

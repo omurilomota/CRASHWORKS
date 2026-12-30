@@ -1,0 +1,333 @@
+class_name InfiniteLandmarkField
+extends RefCounted
+## Deterministic villages, farms and landmarks along the infinite road. Sites
+## sit every ~720 m (jittered) on either side of the road; the biome at the
+## site picks the set: vale farms and hamlets, alpine cabins, coast houses with
+## a windmill. Everything is flat-shaded vertex colour geometry cached by chunk.
+
+const SPACING: float = 720.0
+const JITTER: float = 140.0
+const SITE_RADIUS: float = 52.0
+const WINDOW_COLOR: Color = Color(0.72, 0.82, 0.9, 0.45)
+
+var road: InfiniteRoadField = InfiniteRoadField.new()
+var biomes: InfiniteBiomeField = InfiniteBiomeField.new()
+var _body_tris: int = 0
+
+
+## Deterministic site layout for one index: z position and hash seed.
+func site_z(index: int) -> float:
+	return float(index) * SPACING + (_hash01(index * 7919 + 13) - 0.5) * 2.0 * JITTER
+
+
+func site_biome(index: int) -> String:
+	var z: float = site_z(index)
+	return biomes.biome_at(road.road_x(z), z)
+
+
+## True when (x, z) is close enough to a landmark site that scenery should stay
+## out of its yard.
+func near_site(x: float, z: float) -> bool:
+	var index: int = int(round(z / SPACING))
+	for i: int in range(index - 1, index + 2):
+		var sz: float = site_z(i)
+		var sx: float = road.road_x(sz)
+		if Vector2(x - sx, z - sz).length() < 40.0:
+			return true
+	return false
+
+
+## Builds every landmark that belongs to the chunk spanning `chunk_min` with
+## `chunk_size`, returning the collision boxes (world space) it created.
+func build_chunk(root: Node3D, chunk_min: Vector2, chunk_size: float, height_fn: Callable, landmark_material: Material) -> Array[AABB]:
+	var center_z: float = chunk_min.y + chunk_size * 0.5
+	var first: int = int(floor((center_z - SITE_RADIUS) / SPACING)) - 1
+	var last: int = int(ceil((center_z + SITE_RADIUS) / SPACING)) + 1
+	var boxes: Array[AABB] = []
+	for index: int in range(first, last + 1):
+		var z: float = site_z(index)
+		if z < chunk_min.y - 20.0 or z > chunk_min.y + chunk_size + 20.0:
+			continue
+		_build_site(root, index, z, chunk_min.x, chunk_min.x + chunk_size, chunk_min.y, chunk_min.y + chunk_size, height_fn, landmark_material, boxes)
+	return boxes
+
+
+func _build_site(root: Node3D, index: int, z: float, x_min: float, x_max: float, z_min: float, z_max: float, height_fn: Callable, landmark_material: Material, boxes: Array[AABB]) -> void:
+	_body_tris = 0
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var biome: String = site_biome(index)
+	var point: Dictionary = road.road_point(z)
+	var pos: Vector3 = point["pos"] as Vector3
+	var right: Vector3 = point["right"] as Vector3
+	var tangent: Vector3 = point["tangent"] as Vector3
+	var yaw: float = atan2(tangent.x, tangent.z)
+	var side: float = 1.0 if _hash01(index * 31 + 5) > 0.5 else -1.0
+	var seed_value: int = index * 131 + 7
+	var palette: Dictionary = _palette(biome)
+	var count: int = 3 + int(_hash01(seed_value + 3) * 3.0)
+	for i: int in range(count):
+		var dz: float = (float(i) - float(count - 1) * 0.5) * 15.0 + (_hash01(seed_value + i * 17) - 0.5) * 6.0
+		var lateral: float = side * (15.0 + _hash01(seed_value + i * 23) * 17.0)
+		var spot: Vector3 = pos + tangent * dz + right * lateral
+		var size: Vector3 = Vector3(7.0 + _hash01(seed_value + i * 41) * 2.5, 3.0 + _hash01(seed_value + i * 43) * 1.2, 8.0 + _hash01(seed_value + i * 47) * 3.0)
+		var house_yaw: float = yaw + (_hash01(seed_value + i * 53) - 0.5) * 0.5
+		_house(st, spot, house_yaw, size, height_fn, palette, seed_value + i * 59, boxes, x_min, x_max, z_min, z_max)
+	# A landmark feature per biome: silo+barn on the vale, windmill on the coast,
+	# a big hay barn in the mountains.
+	var feature_dz: float = (float(count) * 0.5) * 15.0 + 10.0
+	var feature_lateral: float = side * (17.0 + _hash01(seed_value + 71) * 12.0)
+	var feature_spot: Vector3 = pos + tangent * feature_dz + right * feature_lateral
+	if biome == "vale_sereno":
+		_barn(st, feature_spot, yaw, height_fn, palette, boxes, x_min, x_max, z_min, z_max)
+		_silo(st, feature_spot + right * side * 8.0 + tangent * 7.0, height_fn, palette, boxes, x_min, x_max, z_min, z_max)
+	elif biome == "costa_dourada":
+		_windmill(st, feature_spot, yaw, height_fn, palette, boxes, x_min, x_max, z_min, z_max)
+	else:
+		_barn(st, feature_spot, yaw, height_fn, palette, boxes, x_min, x_max, z_min, z_max)
+	_fences(st, pos, right, tangent, side, count, palette)
+	if _body_tris > 0:
+		var node: MeshInstance3D = MeshInstance3D.new()
+		node.name = "Landmarks"
+		node.mesh = st.commit()
+		if landmark_material != null:
+			node.material_override = landmark_material
+		root.add_child(node)
+
+
+func _palette(biome: String) -> Dictionary:
+	match biome:
+		"alta_montanha":
+			return {"wall": Color("7a5b41"), "wall_alt": Color("8d6b4c"), "roof": Color("4b3a2f"), "trim": Color("2e241c"), "accent": Color("a8703f")}
+		"costa_dourada":
+			return {"wall": Color("f1e7d4"), "wall_alt": Color("eadcbc"), "roof": Color("c86a3c"), "trim": Color("8c8378"), "accent": Color("d9a441")}
+		_:
+			return {"wall": Color("e7d7b8"), "wall_alt": Color("d8c59f"), "roof": Color("a8452f"), "trim": Color("5a4636"), "accent": Color("7fae5a")}
+
+
+func _base_height(height_fn: Callable, spot: Vector3, half: Vector2) -> float:
+	var best: float = -INF
+	for dx: float in [-half.x, 0.0, half.x]:
+		for dz: float in [-half.y, 0.0, half.y]:
+			best = maxf(best, float(height_fn.call(spot.x + dx, spot.z + dz)))
+	return best
+
+
+func _house(st: SurfaceTool, spot: Vector3, yaw: float, size: Vector3, height_fn: Callable, palette: Dictionary, seed_value: int, boxes: Array[AABB], x_min: float, x_max: float, z_min: float, z_max: float) -> void:
+	if spot.x < x_min - 12.0 or spot.x > x_max + 12.0 or spot.z < z_min - 14.0 or spot.z > z_max + 14.0:
+		return
+	var base: float = _base_height(height_fn, spot, Vector2(size.x * 0.5, size.z * 0.5))
+	var wall_color: Color = (palette["wall_alt"] as Color) if _hash01(seed_value) > 0.6 else (palette["wall"] as Color)
+	var roof_color: Color = palette["roof"] as Color
+	var center: Vector3 = Vector3(spot.x, base, spot.z)
+	var basis: Basis = Basis(Vector3.UP, yaw)
+	# Plinth down into the slope, then the walls.
+	_box(st, center + Vector3(0.0, -0.9, 0.0), Vector3(size.x + 0.5, 2.4, size.z + 0.5), yaw, (palette["trim"] as Color).darkened(0.25))
+	_box(st, center + Vector3(0.0, size.y * 0.5, 0.0), Vector3(size.x, size.y, size.z), yaw, wall_color)
+	_box(st, center + Vector3(0.0, 0.14, 0.0), Vector3(size.x + 0.12, 0.26, size.z + 0.12), yaw, palette["trim"] as Color)
+	_roof(st, center + Vector3(0.0, size.y, 0.0), size.x, size.z, 1.9 + size.x * 0.10, yaw, roof_color)
+	# Door and windows on the walls facing the road (local -Z side is towards the road).
+	var road_side: float = 1.0 if basis.z.dot(Vector3(spot.x - road.road_x(spot.z), 0.0, 0.0)) < 0.0 else -1.0
+	var face_z: float = road_side * (size.z * 0.5 + 0.02)
+	_box(st, center + basis * Vector3(0.0, 1.05, face_z), Vector3(1.0, 2.1, 0.08), yaw, (palette["trim"] as Color).darkened(0.1))
+	var window_offset: float = size.x * 0.28
+	for side_x: float in [-window_offset, window_offset]:
+		_window(st, center + basis * Vector3(side_x, 1.75, face_z + road_side * 0.02), yaw, Vector2(0.95, 0.95))
+		_window(st, center + basis * Vector3(side_x, 1.75, -face_z - road_side * 0.02), yaw, Vector2(0.95, 0.95))
+	for side_z: float in [-size.z * 0.22, size.z * 0.22]:
+		_window(st, center + basis * Vector3(size.x * 0.5 + 0.02, 1.75, side_z), yaw + PI * 0.5, Vector2(0.9, 0.9))
+		_window(st, center + basis * Vector3(-size.x * 0.5 - 0.02, 1.75, side_z), yaw + PI * 0.5, Vector2(0.9, 0.9))
+	if _hash01(seed_value + 7) > 0.45:
+		_box(st, center + basis * Vector3(size.x * 0.28, size.y + 1.1, size.z * 0.22), Vector3(0.55, 1.6, 0.55), yaw, (palette["trim"] as Color).darkened(0.15))
+	boxes.append(AABB(center + Vector3(-size.x * 0.5, 0.0, -size.z * 0.5), Vector3(size.x, size.y + 1.6, size.z)))
+
+
+func _barn(st: SurfaceTool, spot: Vector3, yaw: float, height_fn: Callable, palette: Dictionary, boxes: Array[AABB], x_min: float, x_max: float, z_min: float, z_max: float) -> void:
+	if spot.x < x_min - 16.0 or spot.x > x_max + 16.0 or spot.z < z_min - 18.0 or spot.z > z_max + 18.0:
+		return
+	var w: float = 11.0
+	var h: float = 4.8
+	var d: float = 14.0
+	var base: float = _base_height(height_fn, spot, Vector2(w * 0.5, d * 0.5))
+	var center: Vector3 = Vector3(spot.x, base, spot.z)
+	var wall: Color = (palette["accent"] as Color).lerp(Color("8b3a2c"), 0.45) if (palette["accent"] as Color).r > 0.3 else Color("8a3b2d")
+	_box(st, center + Vector3(0.0, -1.0, 0.0), Vector3(w + 0.6, 2.6, d + 0.6), yaw, (palette["trim"] as Color).darkened(0.25))
+	_box(st, center + Vector3(0.0, h * 0.5, 0.0), Vector3(w, h, d), yaw, wall)
+	_roof(st, center + Vector3(0.0, h, 0.0), w, d, 2.8, yaw, (palette["roof"] as Color).darkened(0.1))
+	var basis: Basis = Basis(Vector3.UP, yaw)
+	_box(st, center + basis * Vector3(0.0, 1.4, d * 0.5 + 0.03), Vector3(3.4, 2.8, 0.1), yaw, Color("3a2c22"))
+	_box(st, center + basis * Vector3(0.0, 1.4, -d * 0.5 - 0.03), Vector3(3.4, 2.8, 0.1), yaw, Color("3a2c22"))
+	boxes.append(AABB(center + Vector3(-w * 0.5, 0.0, -d * 0.5), Vector3(w, h + 2.4, d)))
+
+
+func _silo(st: SurfaceTool, spot: Vector3, height_fn: Callable, palette: Dictionary, boxes: Array[AABB], x_min: float, x_max: float, z_min: float, z_max: float) -> void:
+	if spot.x < x_min - 8.0 or spot.x > x_max + 8.0 or spot.z < z_min - 8.0 or spot.z > z_max + 8.0:
+		return
+	var base: float = float(height_fn.call(spot.x, spot.z))
+	var center: Vector3 = Vector3(spot.x, base, spot.z)
+	var radius: float = 1.7
+	var height: float = 6.6
+	_cylinder(st, center + Vector3(0.0, height * 0.5, 0.0), radius, height, 12, Color("d8d2c2"))
+	_cone(st, center + Vector3(0.0, height, 0.0), radius * 1.1, 1.8, 12, palette["roof"] as Color)
+	boxes.append(AABB(center + Vector3(-radius, 0.0, -radius), Vector3(radius * 2.0, height + 1.8, radius * 2.0)))
+
+
+func _windmill(st: SurfaceTool, spot: Vector3, yaw: float, height_fn: Callable, palette: Dictionary, boxes: Array[AABB], x_min: float, x_max: float, z_min: float, z_max: float) -> void:
+	if spot.x < x_min - 12.0 or spot.x > x_max + 12.0 or spot.z < z_min - 12.0 or spot.z > z_max + 12.0:
+		return
+	var base: float = _base_height(height_fn, spot, Vector2(2.0, 2.0))
+	var center: Vector3 = Vector3(spot.x, base, spot.z)
+	var body_color: Color = palette["wall"] as Color
+	_cone_cylinder(st, center, 2.4, 1.7, 8.0, 10, body_color)
+	_cone(st, center + Vector3(0.0, 8.0, 0.0), 2.1, 2.0, 10, palette["roof"] as Color)
+	var basis: Basis = Basis(Vector3.UP, yaw)
+	var hub: Vector3 = center + Vector3(0.0, 6.6, 0.0) + basis * Vector3(0.0, 0.0, -2.0)
+	_box(st, hub, Vector3(0.5, 0.5, 0.9), yaw, palette["trim"] as Color)
+	for i: int in range(4):
+		var angle: float = PI * 0.5 * float(i) + 0.35
+		var arm: Vector3 = basis * (Vector3(cos(angle), sin(angle), 0.0) * 2.6)
+		_box(st, hub + arm * 0.9, Vector3(0.32, 3.4, 0.12), yaw, Color("e6dcc4"))
+		_box(st, hub + arm * 0.9, Vector3(0.06, 3.4, 0.16), yaw, palette["trim"] as Color)
+	boxes.append(AABB(center + Vector3(-2.2, 0.0, -2.2), Vector3(4.4, 10.0, 4.4)))
+
+
+func _fences(st: SurfaceTool, pos: Vector3, right: Vector3, tangent: Vector3, side: float, count: int, palette: Dictionary) -> void:
+	var length: float = float(count) * 15.0 + 12.0
+	var lateral: float = side * 12.5
+	var steps: int = int(length / 3.0)
+	var wood: Color = (palette["trim"] as Color).lightened(0.15)
+	var previous: Vector3 = Vector3.INF
+	for i: int in range(steps + 1):
+		var dz: float = -length * 0.5 + float(i) * 3.0
+		var p: Vector3 = pos + tangent * dz + right * lateral
+		var yaw: float = atan2(tangent.x, tangent.z)
+		if previous != Vector3.INF:
+			var mid: Vector3 = (previous + p) * 0.5
+			_box(st, mid + Vector3(0.0, 0.42, 0.0), Vector3(0.08, 0.10, 3.0), yaw, wood)
+			_box(st, mid + Vector3(0.0, 0.80, 0.0), Vector3(0.08, 0.10, 3.0), yaw, wood)
+		_box(st, p + Vector3(0.0, 0.55, 0.0), Vector3(0.14, 1.1, 0.14), yaw, wood)
+		previous = p
+
+
+func _window(st: SurfaceTool, center: Vector3, yaw: float, size: Vector2) -> void:
+	var basis: Basis = Basis(Vector3.UP, yaw)
+	var right: Vector3 = basis.x * size.x * 0.5
+	var up: Vector3 = Vector3.UP * size.y * 0.5
+	var normal: Vector3 = basis.z
+	var a: Vector3 = center - right - up + normal * 0.015
+	var b: Vector3 = center + right - up + normal * 0.015
+	var c: Vector3 = center + right + up + normal * 0.015
+	var d: Vector3 = center - right + up + normal * 0.015
+	for tri: Array in [[a, b, c, normal], [a, c, d, normal]]:
+		for point: Vector3 in [tri[0], tri[1], tri[2]]:
+			st.set_normal(tri[3] as Vector3)
+			st.set_color(WINDOW_COLOR)
+			st.add_vertex(point)
+	_body_tris += 2
+
+
+func _local(basis: Basis, offset: Vector3, yaw: float, size: Vector3) -> Array:
+	var half: Vector3 = size * 0.5
+	var corners: Array[Vector3] = []
+	for cx: float in [-1.0, 1.0]:
+		for cy: float in [-1.0, 1.0]:
+			for cz: float in [-1.0, 1.0]:
+				corners.append(basis * Vector3(half.x * cx, half.y * cy, half.z * cz) + offset)
+	return corners
+
+
+func _box(st: SurfaceTool, center: Vector3, size: Vector3, yaw: float, color: Color) -> void:
+	var basis: Basis = Basis(Vector3.UP, yaw)
+	var rx: Vector3 = basis.x * size.x * 0.5
+	var ry: Vector3 = Vector3.UP * size.y * 0.5
+	var rz: Vector3 = basis.z * size.z * 0.5
+	var p000: Vector3 = center - rx - ry - rz
+	var p100: Vector3 = center + rx - ry - rz
+	var p110: Vector3 = center + rx + ry - rz
+	var p010: Vector3 = center - rx + ry - rz
+	var p001: Vector3 = center - rx - ry + rz
+	var p101: Vector3 = center + rx - ry + rz
+	var p111: Vector3 = center + rx + ry + rz
+	var p011: Vector3 = center - rx + ry + rz
+	_quad(st, p000, p010, p110, p100, color)
+	_quad(st, p001, p101, p111, p011, color)
+	_quad(st, p000, p100, p101, p001, color)
+	_quad(st, p010, p011, p111, p110, color)
+	_quad(st, p000, p001, p011, p010, color)
+	_quad(st, p100, p110, p111, p101, color)
+
+
+func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color) -> void:
+	_tri(st, a, b, c, color)
+	_tri(st, a, c, d, color)
+
+
+func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, color: Color) -> void:
+	var n: Vector3 = (b - a).cross(c - a)
+	if n.length_squared() < 1e-10:
+		return
+	n = n.normalized()
+	for point: Vector3 in [a, b, c]:
+		st.set_normal(n)
+		st.set_color(color)
+		st.add_vertex(point)
+	_body_tris += 1
+
+
+func _roof(st: SurfaceTool, base: Vector3, width: float, depth: float, rise: float, yaw: float, color: Color) -> void:
+	var basis: Basis = Basis(Vector3.UP, yaw)
+	var hw: float = width * 0.5 + 0.35
+	var hd: float = depth * 0.5 + 0.35
+	var l0: Vector3 = base + basis * Vector3(-hw, -0.1, -hd)
+	var r0: Vector3 = base + basis * Vector3(hw, -0.1, -hd)
+	var l1: Vector3 = base + basis * Vector3(-hw, -0.1, hd)
+	var r1: Vector3 = base + basis * Vector3(hw, -0.1, hd)
+	var t0: Vector3 = base + basis * Vector3(0.0, rise, -hd)
+	var t1: Vector3 = base + basis * Vector3(0.0, rise, hd)
+	var shade: Color = color.darkened(0.12)
+	_quad(st, l0, l1, t1, t0, color)
+	_quad(st, t0, t1, r1, r0, shade)
+	_tri(st, l0, t0, r0, shade)
+	_tri(st, r1, t1, l1, shade)
+	# Underside so the eaves read solid from below.
+	_quad(st, l0, r0, r1, l1, shade.darkened(0.2))
+
+
+func _cylinder(st: SurfaceTool, center: Vector3, radius: float, height: float, segments: int, color: Color, radius_top: float = -1.0) -> void:
+	var top: float = radius_top if radius_top > 0.0 else radius
+	var y0: float = center.y - height * 0.5
+	var y1: float = center.y + height * 0.5
+	for i: int in range(segments):
+		var a0: float = TAU * float(i) / float(segments)
+		var a1: float = TAU * float(i + 1) / float(segments)
+		var d0: Vector3 = Vector3(cos(a0), 0.0, sin(a0))
+		var d1: Vector3 = Vector3(cos(a1), 0.0, sin(a1))
+		var b0: Vector3 = Vector3(center.x, y0, center.z) + d0 * radius
+		var b1: Vector3 = Vector3(center.x, y0, center.z) + d1 * radius
+		var t0: Vector3 = Vector3(center.x, y1, center.z) + d0 * top
+		var t1: Vector3 = Vector3(center.x, y1, center.z) + d1 * top
+		_quad(st, b0, b1, t1, t0, color)
+		_tri(st, Vector3(center.x, y0, center.z), b1, b0, color.darkened(0.25))
+		_tri(st, Vector3(center.x, y1, center.z), t0, t1, color)
+
+
+func _cone_cylinder(st: SurfaceTool, base: Vector3, radius_bottom: float, radius_top: float, height: float, segments: int, color: Color) -> void:
+	_cylinder(st, base + Vector3(0.0, height * 0.5, 0.0), radius_bottom, height, segments, color, radius_top)
+
+
+func _cone(st: SurfaceTool, base: Vector3, radius: float, height: float, segments: int, color: Color) -> void:
+	var apex: Vector3 = base + Vector3(0.0, height, 0.0)
+	for i: int in range(segments):
+		var a0: float = TAU * float(i) / float(segments)
+		var a1: float = TAU * float(i + 1) / float(segments)
+		var p0: Vector3 = base + Vector3(cos(a0), 0.0, sin(a0)) * radius
+		var p1: Vector3 = base + Vector3(cos(a1), 0.0, sin(a1)) * radius
+		_tri(st, p0, p1, apex, color)
+		_tri(st, base, p1, p0, color.darkened(0.25))
+
+
+func _hash01(seed_value: int) -> float:
+	var x: int = (seed_value * 374761393 + 668265263) & 0x7fffffff
+	x = ((x ^ (x >> 13)) * 1274126177) & 0x7fffffff
+	x = x ^ (x >> 16)
+	return float(x & 0xffff) / 65535.0

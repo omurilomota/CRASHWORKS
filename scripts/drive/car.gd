@@ -34,6 +34,23 @@ const CONTACT_NORMAL_RATE: float = 24.0
 const BRAKE_HOLD_RATE: float = 9000.0
 const HANDBRAKE_BRAKE: float = 0.10
 const PARK_HOLD_RATE: float = 3800.0
+## Relaxed-realistic feel: shaped steering, pedals with ramps, engine braking
+## and a light countersteer assist while sliding.
+const STEER_INPUT_CURVE: float = 1.35
+const THROTTLE_RISE: float = 3.4
+const THROTTLE_FALL: float = 5.0
+const BRAKE_RISE: float = 6.5
+const BRAKE_FALL: float = 8.5
+const ENGINE_BRAKE_FORCE: float = 12.0
+const ASSIST_SLIDE_START: float = 1.2
+const ASSIST_STEER_MAX: float = 0.34
+## Boost: Short bursts of extra torque and top speed, refilled when idle.
+const BOOST_TORQUE: float = 0.62
+const BOOST_TOP_SPEED: float = 1.14
+const BOOST_DRAIN: float = 0.30
+const BOOST_REFILL: float = 0.16
+const BOOST_REFILL_DELAY: float = 0.9
+const BOOST_MIN_AMOUNT: float = 0.05
 
 @export var body_mass: float = 1150.0
 @export var wheel_radius: float = 0.34
@@ -72,6 +89,13 @@ var brake_input: float = 0.0
 ## Positive steers right.
 var steer_input: float = 0.0
 var handbrake: bool = false
+var boost_input: bool = false
+var boost_active: bool = false
+var boost_amount: float = 1.0
+var throttle_pedal: float = 0.0
+var brake_pedal: float = 0.0
+var current_gear: int = 1
+var _boost_cooldown: float = 0.0
 var controls_enabled: bool = true
 ## Optional World hook: (world_position, base_surface) -> surface name.
 var surface_provider: Callable = Callable()
@@ -134,6 +158,13 @@ func reset_to(target: Transform3D) -> void:
 	brake_input = 0.0
 	steer_input = 0.0
 	handbrake = false
+	boost_input = false
+	boost_active = false
+	boost_amount = 1.0
+	throttle_pedal = 0.0
+	brake_pedal = 0.0
+	current_gear = 1
+	_boost_cooldown = 0.0
 	engine_load = 0.0
 	skid_level = 0.0
 	airborne_time = 0.0
@@ -180,11 +211,40 @@ func _drive_step(delta: float) -> void:
 
 	var speed_scale: float = clampf(absf(v_fwd) / 38.0, 0.0, 1.0)
 	var steer_limit: float = lerpf(steer_low_speed, steer_high_speed, smoothstep(0.0, 1.0, speed_scale))
-	var steer_target: float = clampf(-clampf(steer_input, -1.0, 1.0) * steer_limit + damage_steer_pull * steer_limit, -steer_limit, steer_limit)
+	var steer_raw: float = clampf(steer_input, -1.0, 1.0)
+	var steer_shaped: float = signf(steer_raw) * pow(absf(steer_raw), STEER_INPUT_CURVE)
+	var assist: float = 0.0
+	var lateral_speed: float = basis.x.dot(v_full)
+	if absf(v_fwd) > 5.0 and absf(lateral_speed) > ASSIST_SLIDE_START:
+		assist = -clampf(lateral_speed * 0.07, -ASSIST_STEER_MAX, ASSIST_STEER_MAX) * steer_limit
+	var steer_target: float = clampf(-steer_shaped * steer_limit + assist + damage_steer_pull * steer_limit, -steer_limit * 1.12, steer_limit * 1.12)
 	var rate: float = steer_rate * lerpf(1.0, 0.62, speed_scale)
-	if absf(steer_input) <= 0.01 and absf(steer_target) < absf(steer_angle):
+	if absf(steer_raw) <= 0.01 and absf(steer_target) < absf(steer_angle):
 		rate *= 1.7
 	steer_angle = move_toward(steer_angle, steer_target, rate * delta)
+
+	# Pedal ramps: the throttle and brakes spool in and out instead of snapping.
+	var throttle_target: float = clampf(drive_input, 0.0, 1.0)
+	if throttle_target > throttle_pedal:
+		throttle_pedal = minf(throttle_target, throttle_pedal + THROTTLE_RISE * delta)
+	else:
+		throttle_pedal = maxf(throttle_target, throttle_pedal - THROTTLE_FALL * delta)
+	var brake_target: float = clampf(brake_input, 0.0, 1.0)
+	if brake_target > brake_pedal:
+		brake_pedal = minf(brake_target, brake_pedal + BRAKE_RISE * delta)
+	else:
+		brake_pedal = maxf(brake_target, brake_pedal - BRAKE_FALL * delta)
+
+	# Boost: drains while held, refills after a short cooldown once released.
+	var wants_boost: bool = boost_input and boost_amount > BOOST_MIN_AMOUNT and throttle_pedal > 0.15 and grounded_count > 0
+	boost_active = wants_boost
+	if boost_active:
+		boost_amount = maxf(0.0, boost_amount - BOOST_DRAIN * delta)
+		_boost_cooldown = BOOST_REFILL_DELAY
+	else:
+		_boost_cooldown = maxf(0.0, _boost_cooldown - delta)
+		if _boost_cooldown <= 0.0:
+			boost_amount = minf(1.0, boost_amount + BOOST_REFILL * delta)
 
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
 	var grounded: int = 0
@@ -294,20 +354,22 @@ func _drive_step(delta: float) -> void:
 
 		var long_force: float = 0.0
 		if _is_driven(i):
-			if drive_input > 0.01 and not handbrake:
-				var speed_ratio: float = clampf(vlong / maxf(top_speed * damage_speed_cap, 1.0), 0.0, 1.0)
-				long_force += drive_input * drive_force * damage_power_scale * 0.5 * clampf(1.0 - speed_ratio * 0.94, 0.10, 1.0)
+			if throttle_pedal > 0.01 and not handbrake:
+				var boost_scale: float = (1.0 + BOOST_TORQUE) if boost_active else 1.0
+				var top: float = top_speed * damage_speed_cap * (BOOST_TOP_SPEED if boost_active else 1.0)
+				var speed_ratio: float = clampf(vlong / maxf(top, 1.0), 0.0, 1.0)
+				long_force += throttle_pedal * drive_force * damage_power_scale * boost_scale * 0.5 * clampf(1.0 - speed_ratio * 0.94, 0.10, 1.0)
 			elif drive_input < -0.01 and vlong > -13.0:
 				long_force += drive_input * reverse_force * damage_power_scale * 0.5
 		var brake_hold: float = clampf(vlong * BRAKE_HOLD_RATE, -1.0, 1.0)
-		if brake_input > 0.01:
+		if brake_pedal > 0.01:
 			var brake_share: float = 0.28 if _is_front(i) else 0.22
-			long_force += -brake_hold * minf(brake_input * brake_force * brake_share, max_tire * 0.95)
+			long_force += -brake_hold * minf(brake_pedal * brake_force * brake_share, max_tire * 0.95)
 		if handbrake and not _is_front(i):
 			long_force += -brake_hold * minf(brake_force * HANDBRAKE_BRAKE, max_tire)
-		if absf(drive_input) < 0.01 and brake_input < 0.01:
+		if absf(drive_input) < 0.01 and brake_pedal < 0.01:
 			var roll: float = float(SURFACE_ROLL.get(surface, 0.0))
-			long_force += -vlong * (18.0 + roll * 22.0)
+			long_force += -vlong * (18.0 + roll * 22.0 + ENGINE_BRAKE_FORCE)
 			# Parking hold: a released car settles instead of creeping downhill.
 			var hold_blend: float = clampf(1.0 - absf(v_fwd) / 1.2, 0.0, 1.0)
 			long_force += -vlong * PARK_HOLD_RATE * hold_blend
@@ -349,7 +411,7 @@ func _drive_step(delta: float) -> void:
 		_air_impact_speed = 0.0
 	_was_airborne = grounded == 0
 
-	engine_load = clampf(absf(drive_input), 0.0, 1.0)
+	engine_load = clampf(maxf(throttle_pedal, absf(drive_input)), 0.0, 1.0)
 	_update_rpm(v_fwd, delta)
 	body_roll = asin(clampf(basis.x.dot(Vector3.UP), -1.0, 1.0))
 	body_pitch = asin(clampf(basis.z.dot(Vector3.UP), -1.0, 1.0))
@@ -361,6 +423,7 @@ func _update_rpm(v_fwd: float, delta: float) -> void:
 	for g: int in range(GEAR_SPEEDS.size() - 1):
 		if abs_speed >= GEAR_SPEEDS[g]:
 			gear = g
+	current_gear = gear + 1
 	var low: float = GEAR_SPEEDS[gear]
 	var high: float = GEAR_SPEEDS[gear + 1]
 	var frac: float = clampf((abs_speed - low) / maxf(high - low, 0.1), 0.0, 1.0)

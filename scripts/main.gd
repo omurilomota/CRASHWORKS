@@ -112,6 +112,7 @@ func _setup_input_actions() -> void:
 	_define_action("steer_left", [KEY_A, KEY_LEFT])
 	_define_action("steer_right", [KEY_D, KEY_RIGHT])
 	_define_action("handbrake", [KEY_SPACE])
+	_define_action("boost", [KEY_SHIFT])
 	_define_action("reset_car", [KEY_R])
 	_define_action("cycle_camera", [KEY_C])
 	_define_action("toggle_pause", [KEY_ESCAPE, KEY_P])
@@ -160,7 +161,7 @@ func _process(delta: float) -> void:
 	if paused:
 		return
 	_read_driving_input()
-	world.stream_update(car.global_position)
+	world.stream_update(car.global_position, car.linear_velocity)
 	_update_car_lights()
 	AudioManager.update_weather(weather.rain_level, weather.snow_level, delta)
 	AudioManager.update_drive(
@@ -174,6 +175,7 @@ func _process(delta: float) -> void:
 	)
 	drift.update_state(car, delta)
 	hud.set_speed(car.speed_kmh())
+	hud.set_race(car.rpm_ratio, car.current_gear, car.speed_kmh(), car.boost_amount, car.boost_active)
 	hud.set_damage(damage.health)
 	hud.set_drift(drift.active, drift.pending, drift.multiplier)
 	_update_puddle_sound()
@@ -184,6 +186,7 @@ func _read_driving_input() -> void:
 	var back: bool = Input.is_action_pressed("drive_back") or hud.touch_brake
 	var steer: float = Input.get_axis("steer_left", "steer_right") + hud.touch_steer
 	var handbrake: bool = Input.is_action_pressed("handbrake") or hud.touch_handbrake
+	car.boost_input = Input.is_action_pressed("boost") or hud.touch_boost
 	if start_menu.visible and (forward or back or absf(steer) > 0.01):
 		_on_start_requested(start_menu.region_id, start_menu.weather, start_menu.atmosphere, start_menu.car_style)
 	car.handbrake = handbrake

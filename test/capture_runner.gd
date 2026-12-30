@@ -1,10 +1,11 @@
 extends Node
 ## Windowed capture harness: loads the real game, drives it for a few seconds
 ## and writes PNG screenshots plus telemetry. Usage:
-##   godot --path . test/capture_runner.tscn -- --out=C:/tmp/shots/shot_%d.png
+##   godot --path . test/capture_runner.tscn -- --out=C:/tmp/shots/shot_%d.png [--z=<road z>]
 
 var main: Node
 var out_path: String = "user://open_drive_%d.png"
+var start_z: float = INF
 var shot_index: int = 0
 
 
@@ -12,10 +13,19 @@ func _ready() -> void:
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--out="):
 			out_path = arg.substr(6)
+		elif arg.begins_with("--z="):
+			start_z = arg.substr(4).to_float()
 	var scene: PackedScene = load("res://scenes/main.tscn") as PackedScene
 	main = scene.instantiate()
 	add_child(main)
 	await _frames(20)
+	if is_finite(start_z):
+		var point: Dictionary = main.world.infinite.road_point(start_z)
+		main.car.reset_to(main.world.reset_transform(point["pos"] as Vector3))
+		for i: int in range(30):
+			main.world.stream_update(main.car.global_position)
+		main.camera_rig.snap()
+		await _frames(20)
 	_capture()
 	main.hud.dismiss_intro()
 	main.start_menu.dismiss()
