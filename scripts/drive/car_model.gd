@@ -1,0 +1,621 @@
+@tool
+class_name CarModel
+extends Node3D
+## Low-poly car bodies for OPEN DRIVE: the CC0 Kenney Car Kit shells
+## (models/cars/kenney), refitted to the game's wheel plant and flat palette
+## by CarKit, then dressed with the game's own wheels, cabin, lamps and
+## detachable parts. Geometry is merged per material into a few meshes,
+## wheels spin and steer through apply_wheels(), and the lamps are separate
+## named nodes (HeadlightL/R, TailLightL/R) driven by set_lights() /
+## set_brake_lights(). Origin sits at axle-mount height: the ground is 0.64 m
+## below the root.
+
+const MeshKit = preload("res://scripts/art/mesh_kit.gd")
+
+const WHEEL_MOUNTS: Array[Vector3] = [
+	Vector3(0.80, 0.0, -1.34),
+	Vector3(-0.80, 0.0, -1.34),
+	Vector3(0.80, 0.0, 1.36),
+	Vector3(-0.80, 0.0, 1.36),
+]
+const REST_LENGTH: float = 0.30
+const WHEEL_RADIUS: float = 0.34
+
+const BODY_HALF_WIDTH: float = 0.84
+const HEADLIGHT_OFF: float = 0.05
+const HEADLIGHT_ON: float = 2.2
+const TAIL_OFF: float = 0.08
+const TAIL_ON: float = 1.0
+const TAIL_BRAKE: float = 2.9
+
+enum BodyStyle { COUPE, PICKUP, HATCH, VAN }
+
+## Stable ids for the available bodies, indexed like BodyStyle.
+const STYLES: Array[String] = ["coupe", "pickup", "hatch", "van"]
+const STYLE_LABELS: Array[String] = ["Coupe", "Pickup", "Hatch", "Van"]
+
+## Body batches; the detachable pieces share them, so dropping a part never
+## adds draw surfaces: the Body mesh is simply rebuilt without it.
+const BODY_BATCHES: Array[String] = ["paint", "accent", "trim", "chrome", "plate", "amber", "dark_glass"]
+## Pieces that can fall off, with the mass of the debris they become.
+const PART_MASS: Dictionary = {
+	"mirror_left": 1.4,
+	"mirror_right": 1.4,
+	"roof_item": 3.2,
+	"bumper_front": 5.2,
+	"exhaust": 3.0,
+	"bumper_rear": 5.2,
+}
+const PART_IDS: Array[String] = ["mirror_left", "mirror_right", "roof_item", "bumper_front", "exhaust", "bumper_rear"]
+
+@export var paint_color: Color = Color("e0653f")
+@export var roof_color: Color = Color("f2e5cb")
+@export_enum("Coupe", "Pickup", "Hatch", "Van") var body_style: int = BodyStyle.COUPE
+@export var lights_on: bool = false
+@export var brake_lights: bool = false
+
+static var _material_cache: Dictionary = {}
+
+var _wheel_roots: Array[Node3D] = []
+var _wheel_spinners: Array[Node3D] = []
+var _mats: Dictionary = {}
+var _headlight_material: StandardMaterial3D
+var _taillight_material: StandardMaterial3D
+var _kit: Dictionary = {}
+var _body_bounds: AABB = AABB()
+var _glass_bounds: AABB = AABB()
+var _built: bool = false
+var _detached: Dictionary = {}
+
+
+func _ready() -> void:
+	build()
+
+
+func build() -> void:
+	if _built:
+		return
+	_built = true
+	_create_materials()
+	_kit = CarKit.bake(STYLES[clampi(body_style, 0, STYLES.size() - 1)], WHEEL_MOUNTS, WHEEL_RADIUS, REST_LENGTH, BODY_HALF_WIDTH)
+	_body_bounds = _kit.get("bounds", AABB()) as AABB
+	_glass_bounds = _kit.get("glass_bounds", AABB()) as AABB
+	_emit_body(true)
+	var glass: Builder = Builder.new()
+	_append_batches(glass, _kit.get("glass", {}) as Dictionary, {"glass": _mat("glass")})
+	glass.instance(self, "Glass", ["glass"])
+	var interior: Builder = Builder.new()
+	_build_interior(interior)
+	interior.instance(self, "Interior", ["interior", "seat", "interior_chrome", "interior_plate"])
+	_build_wheels()
+	_build_lamps()
+	_apply_light_state()
+
+
+## Rebuilds the model with another body; safe to call at runtime.
+func set_body_style(style: int) -> void:
+	var clamped: int = clampi(style, 0, BodyStyle.size() - 1)
+	if clamped == body_style and _built:
+		return
+	body_style = clamped
+	rebuild()
+
+
+## Selects a body by its stable id from STYLES; unknown ids keep the coupe.
+func set_body_style_id(id: String) -> void:
+	set_body_style(style_from_id(id))
+
+
+static func style_from_id(id: String) -> int:
+	return maxi(STYLES.find(id.to_lower()), 0)
+
+
+static func style_label(style: int) -> String:
+	return STYLE_LABELS[clampi(style, 0, STYLE_LABELS.size() - 1)]
+
+
+func set_paint_color(color: Color) -> void:
+	if color == paint_color and _built:
+		return
+	paint_color = color
+	rebuild()
+
+
+func rebuild() -> void:
+	for child: Node in get_children():
+		remove_child(child)
+		child.free()
+	_wheel_roots.clear()
+	_wheel_spinners.clear()
+	_built = false
+	if is_inside_tree():
+		build()
+
+
+## Removes one detachable piece from the body and returns the debris recipe:
+## world transform, mesh centred on its own bounds, box size and mass.
+## Unknown or already detached ids return an empty dictionary.
+func detach_part(id: String) -> Dictionary:
+	if not _built or not PART_IDS.has(id) or _detached.has(id):
+		return {}
+	_detached[id] = true
+	_rebuild_body()
+	var probe: Builder = Builder.new()
+	_build_part_geometry(probe, id, Vector3.ZERO)
+	var center: Vector3 = probe.commit(BODY_BATCHES).get_aabb().get_center()
+	var debris_builder: Builder = Builder.new()
+	_build_part_geometry(debris_builder, id, -center)
+	var mesh: ArrayMesh = debris_builder.commit(BODY_BATCHES)
+	var bounds: AABB = mesh.get_aabb()
+	return {
+		"id": id,
+		"mesh": mesh,
+		"transform": global_transform * Transform3D(Basis.IDENTITY, center),
+		"size": Vector3(maxf(bounds.size.x, 0.12), maxf(bounds.size.y, 0.12), maxf(bounds.size.z, 0.12)),
+		"mass": float(PART_MASS.get(id, 3.0)),
+	}
+
+
+## Puts every detached piece back on the body.
+func restore_parts() -> void:
+	if _detached.is_empty():
+		return
+	_detached.clear()
+	_rebuild_body()
+
+
+func is_part_detached(id: String) -> bool:
+	return _detached.has(id)
+
+
+func detached_parts() -> Array[String]:
+	var broken: Array[String] = []
+	for id: String in PART_IDS:
+		if _detached.has(id):
+			broken.append(id)
+	return broken
+
+
+func _rebuild_body() -> void:
+	if not _built:
+		return
+	var previous: Node = get_node_or_null("Body")
+	if previous != null:
+		remove_child(previous)
+		previous.free()
+	_emit_body(false)
+
+
+func set_lights(enabled: bool) -> void:
+	lights_on = enabled
+	_apply_light_state()
+
+
+func set_headlights(enabled: bool) -> void:
+	lights_on = enabled
+	_apply_light_state()
+
+
+func set_brake_lights(enabled: bool) -> void:
+	brake_lights = enabled
+	_apply_light_state()
+
+
+func _apply_light_state() -> void:
+	if _headlight_material != null:
+		_headlight_material.emission_energy_multiplier = HEADLIGHT_ON if lights_on else HEADLIGHT_OFF
+	if _taillight_material != null:
+		var tail_energy: float = TAIL_OFF
+		if brake_lights:
+			tail_energy = TAIL_BRAKE
+		elif lights_on:
+			tail_energy = TAIL_ON
+		_taillight_material.emission_energy_multiplier = tail_energy
+
+
+# --- Materials -------------------------------------------------------------
+
+static func _material(key: String, color: Color, metallic: float, roughness: float, emission: float = 0.0, alpha: float = 1.0) -> StandardMaterial3D:
+	var cache_key: String = "%s|%s|%.2f|%.2f|%.2f|%.2f" % [key, color.to_html(true), metallic, roughness, emission, alpha]
+	if _material_cache.has(cache_key):
+		return _material_cache[cache_key] as StandardMaterial3D
+	var material: StandardMaterial3D = StandardMaterial3D.new()
+	material.resource_name = key
+	material.albedo_color = Color(color.r, color.g, color.b, alpha)
+	material.metallic = metallic
+	material.roughness = roughness
+	if emission > 0.0:
+		material.emission_enabled = true
+		material.emission = color
+		material.emission_energy_multiplier = emission
+	if alpha < 1.0:
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_material_cache[cache_key] = material
+	return material
+
+
+func _create_materials() -> void:
+	_mats = {
+		"paint": _material("paint", paint_color, 0.32, 0.34),
+		"accent": _material("accent", roof_color, 0.12, 0.50),
+		"trim": _material("trim", Color("24282d"), 0.15, 0.72),
+		"chrome": _material("chrome", Color("d8d4ca"), 0.88, 0.20),
+		"glass": _material("glass", Color("2b4a58"), 0.45, 0.05, 0.0, 0.50),
+		"dark_glass": _material("dark_glass", Color("16262e"), 0.55, 0.08),
+		"interior": _material("interior", Color("3b3e45"), 0.0, 0.85),
+		"seat": _material("seat", Color("c8b38f"), 0.0, 0.80),
+		"plate": _material("plate", Color("ece4d0"), 0.10, 0.55),
+		"amber": _material("amber", Color("e39a2d"), 0.05, 0.35, 0.20),
+		"rubber": _material("rubber", Color("16181b"), 0.0, 0.92),
+		"rim": _material("rim", Color("cfc9ba"), 0.72, 0.28),
+		"rim_dark": _material("rim_dark", Color("2b2e33"), 0.45, 0.50),
+	}
+	_headlight_material = _glow_material("headlight_lens", Color("fff2cf"), 0.12)
+	_taillight_material = _glow_material("taillight_lens", Color("e2352b"), 0.15)
+
+
+static func _glow_material(key: String, color: Color, metallic: float) -> StandardMaterial3D:
+	var material: StandardMaterial3D = StandardMaterial3D.new()
+	material.resource_name = key
+	material.albedo_color = color
+	material.metallic = metallic
+	material.roughness = 0.2
+	material.emission_enabled = true
+	material.emission = color
+	material.emission_energy_multiplier = 0.0
+	return material
+
+
+func _mat(key: String) -> Material:
+	return _mats[key] as Material
+
+
+# --- Kit body --------------------------------------------------------------
+
+func _emit_body(initial: bool) -> void:
+	var b: Builder = Builder.new()
+	_append_batches(b, _kit.get("body", {}) as Dictionary, {
+		"paint": _mat("paint"),
+		"trim": _mat("trim"),
+		"chrome": _mat("chrome"),
+		"plate": _mat("plate"),
+	})
+	_build_parts(b)
+	var body: MeshInstance3D = b.instance(self, "Body", BODY_BATCHES)
+	if not initial:
+		move_child(body, 0)
+
+
+func _append_batches(b: Builder, batches: Dictionary, materials: Dictionary) -> void:
+	for key: String in batches:
+		if materials.has(key):
+			b.batch(key, materials[key] as Material, batches[key] as Dictionary)
+
+
+func _build_parts(b: Builder) -> void:
+	for side: float in [-1.0, 1.0]:
+		_part(b, "mirror_left" if side < 0.0 else "mirror_right")
+	_part(b, "roof_item")
+	_part(b, "bumper_front")
+	_part(b, "bumper_rear")
+	_part(b, "exhaust")
+
+
+# --- Detachable parts ------------------------------------------------------
+
+func _part(b: Builder, id: String) -> void:
+	if not _detached.has(id):
+		_build_part_geometry(b, id, Vector3.ZERO)
+
+
+## Builds one detachable piece around `o`: the body uses the model origin,
+## the debris mesh is shifted so its bounds centre sits on the rigid body.
+func _build_part_geometry(b: Builder, id: String, o: Vector3) -> void:
+	match id:
+		"mirror_left":
+			_build_mirror(b, -1.0, o)
+		"mirror_right":
+			_build_mirror(b, 1.0, o)
+		"roof_item":
+			_build_roof_item(b, o)
+		"bumper_front":
+			_build_bumper(b, -1.0, o)
+		"bumper_rear":
+			_build_bumper(b, 1.0, o)
+		"exhaust":
+			_build_exhaust(b, o)
+
+
+func _build_mirror(b: Builder, side: float, o: Vector3) -> void:
+	var paint: Material = _mat("paint")
+	var trim: Material = _mat("trim")
+	var chrome: Material = _mat("chrome")
+	var belt: float = _glass_bounds.position.y
+	var z: float = _glass_bounds.position.z + 0.12
+	b.box("trim", trim, Vector3(0.09, 0.03, 0.07), Vector3(side * (BODY_HALF_WIDTH - 0.03), belt + 0.02, z) + o, Vector3.ZERO, 0.01)
+	b.box("paint", paint, Vector3(0.13, 0.095, 0.08), Vector3(side * (BODY_HALF_WIDTH + 0.045), belt + 0.065, z) + o, Vector3.ZERO, 0.03)
+	b.box("chrome", chrome, Vector3(0.10, 0.062, 0.012), Vector3(side * (BODY_HALF_WIDTH + 0.045), belt + 0.065, z + 0.046) + o, Vector3.ZERO, 0.004)
+
+
+func _build_roof_item(b: Builder, o: Vector3) -> void:
+	var trim: Material = _mat("trim")
+	var paint: Material = _mat("paint")
+	var roof: float = _body_bounds.end.y
+	match body_style:
+		BodyStyle.PICKUP:
+			# Roll bar behind the cab: two posts joined by a cross tube.
+			var bar_z: float = _glass_bounds.end.z + 0.30
+			var post_bottom: float = _body_bounds.position.y + 0.50
+			var post_top: float = roof - 0.02
+			for side: float in [-1.0, 1.0]:
+				b.box("trim", trim, Vector3(0.075, post_top - post_bottom, 0.075), Vector3(side * 0.60, (post_top + post_bottom) * 0.5, bar_z) + o, Vector3.ZERO, 0.018)
+			b.box("trim", trim, Vector3(1.26, 0.075, 0.075), Vector3(0.0, post_top - 0.005, bar_z) + o, Vector3.ZERO, 0.018)
+			for side: float in [-1.0, 1.0]:
+				b.cyl("chrome", trim, 0.05, 0.035, Vector3(side * 0.60, post_top + 0.005, bar_z), Vector3(0.0, 0.0, 90.0), 10)
+		BodyStyle.HATCH:
+			# Tailgate spoiler over the rear glass.
+			var lid_z: float = _glass_bounds.end.z + 0.22
+			b.box("paint", paint, Vector3(1.18, 0.035, 0.20), Vector3(0.0, roof - 0.02, lid_z) + o, Vector3(-8.0, 0.0, 0.0), 0.014)
+			b.box("paint", paint, Vector3(0.72, 0.05, 0.06), Vector3(0.0, roof - 0.045, lid_z - 0.10) + o, Vector3.ZERO, 0.018)
+		BodyStyle.VAN:
+			# Roof rack: two rails on posts plus three crossbars.
+			var rail_front: float = _glass_bounds.position.z + 0.05
+			var rail_rear: float = _body_bounds.end.z - 0.35
+			var rail_len: float = rail_rear - rail_front
+			var rail_y: float = roof + 0.065
+			for side: float in [-1.0, 1.0]:
+				b.box("trim", trim, Vector3(0.045, 0.04, rail_len), Vector3(side * 0.52, rail_y, (rail_front + rail_rear) * 0.5) + o, Vector3.ZERO, 0.012)
+				for post_z: float in [rail_front + 0.10, (rail_front + rail_rear) * 0.5, rail_rear - 0.10]:
+					b.box("trim", trim, Vector3(0.055, 0.07, 0.06), Vector3(side * 0.52, roof + 0.025, post_z) + o, Vector3.ZERO, 0.012)
+			for i: int in range(3):
+				b.box("trim", trim, Vector3(1.10, 0.035, 0.05), Vector3(0.0, rail_y, lerpf(rail_front, rail_rear, 0.18 + float(i) * 0.32)) + o, Vector3.ZERO, 0.012)
+		_:
+			# Coupe: a short aerial on the rear deck.
+			var base_z: float = _glass_bounds.end.z - 0.18
+			var deck: float = roof - 0.20
+			b.cyl("trim", trim, 0.010, 0.40, Vector3(0.66, deck + 0.18, base_z + 0.10) + o, Vector3(24.0, 0.0, 0.0), 6)
+			b.cyl("trim", trim, 0.028, 0.05, Vector3(0.66, deck + 0.01, base_z) + o, Vector3(24.0, 0.0, 0.0), 8)
+
+
+func _build_bumper(b: Builder, facing: float, o: Vector3) -> void:
+	var accent: Material = _mat("accent")
+	var trim: Material = _mat("trim")
+	var end_z: float = (_body_bounds.position.z if facing < 0.0 else _body_bounds.end.z) - facing * 0.02
+	var y: float = _body_bounds.position.y + 0.085
+	for side: float in [-1.0, 1.0]:
+		b.box("accent", accent, Vector3(0.60, 0.11, 0.16), Vector3(side * 0.585, y, end_z) + o, Vector3.ZERO, 0.035)
+	b.box("trim", trim, Vector3(0.46, 0.035, 0.10), Vector3(0.0, y - 0.045, end_z + facing * 0.03) + o, Vector3.ZERO, 0.012)
+
+
+func _build_exhaust(b: Builder, o: Vector3) -> void:
+	var chrome: Material = _mat("chrome")
+	var trim: Material = _mat("trim")
+	var rear_z: float = _body_bounds.end.z
+	var y: float = _body_bounds.position.y + 0.09
+	var x: float = 0.46 if body_style == BodyStyle.COUPE else 0.52
+	b.cyl("chrome", chrome, 0.042, 0.20, Vector3(x, y, rear_z - 0.02) + o, Vector3(90.0, 0.0, 0.0), 14)
+	b.cyl("trim", trim, 0.031, 0.02, Vector3(x, y, rear_z + 0.075) + o, Vector3(90.0, 0.0, 0.0), 12)
+
+
+# --- Interior --------------------------------------------------------------
+
+func _build_interior(b: Builder) -> void:
+	var interior: Material = _mat("interior")
+	var seat: Material = _mat("seat")
+	var chrome: Material = _mat("chrome")
+	var plate: Material = _mat("plate")
+	var belt: float = _glass_bounds.position.y
+	var floor_y: float = belt - 0.24
+	var front: float = _glass_bounds.position.z + 0.04
+	var rear: float = minf(_glass_bounds.end.z - 0.10, front + 2.40)
+	rear = maxf(rear, front + 1.10)
+	var span: float = rear - front
+	var center_z: float = (front + rear) * 0.5
+	var half: float = clampf(_glass_bounds.size.x * 0.5 - 0.06, 0.55, BODY_HALF_WIDTH - 0.14)
+
+	# Cabin tub: floor, window sills and a parcel shelf closing the rear.
+	b.box("interior", interior, Vector3(half * 2.0, 0.05, span), Vector3(0.0, floor_y + 0.025, center_z), Vector3.ZERO, 0.02)
+	for side: float in [-1.0, 1.0]:
+		b.box("interior", interior, Vector3(0.05, belt - floor_y - 0.02, span), Vector3(side * (half - 0.025), (belt + floor_y) * 0.5 + 0.01, center_z), Vector3.ZERO, 0.01)
+	b.box("interior", interior, Vector3(half * 2.0 - 0.06, 0.04, minf(span * 0.42, 0.9)), Vector3(0.0, belt - 0.02, rear - minf(span * 0.42, 0.9) * 0.5), Vector3.ZERO, 0.015)
+
+	# Dashboard, binnacle and gauges.
+	var dash_z: float = front + 0.16
+	b.box("interior", interior, Vector3(half * 2.0 - 0.04, 0.16, 0.26), Vector3(0.0, belt - 0.05, dash_z), Vector3.ZERO, 0.04)
+	b.box("interior", interior, Vector3(0.36, 0.07, 0.15), Vector3(-0.33, belt + 0.025, dash_z + 0.03), Vector3.ZERO, 0.024)
+	for gauge_x: float in [-0.39, -0.27]:
+		b.cyl("interior_chrome", chrome, 0.048, 0.02, Vector3(gauge_x, belt + 0.005, dash_z + 0.115), Vector3(90.0, 0.0, 0.0), 14)
+		b.cyl("interior_plate", plate, 0.036, 0.012, Vector3(gauge_x, belt + 0.005, dash_z + 0.13), Vector3(90.0, 0.0, 0.0), 14)
+	b.box("interior", interior, Vector3(0.20, 0.16, 0.10), Vector3(0.0, belt - 0.07, dash_z + 0.06), Vector3.ZERO, 0.03)
+
+	# Bucket seats, rear bench, steering wheel and mirror.
+	var cushion_y: float = floor_y + 0.18
+	var seat_z: float = dash_z + 0.62
+	var back_h: float = clampf(_body_bounds.end.y - cushion_y - 0.16, 0.26, 0.42)
+	for x_pos: float in [-0.33, 0.33]:
+		b.box("interior", interior, Vector3(0.40, 0.06, 0.42), Vector3(x_pos, cushion_y - 0.065, seat_z), Vector3.ZERO, 0.02)
+		b.box("seat", seat, Vector3(0.44, 0.11, 0.48), Vector3(x_pos, cushion_y, seat_z), Vector3.ZERO, 0.045)
+		b.box("seat", seat, Vector3(0.44, back_h, 0.12), Vector3(x_pos, cushion_y + 0.06 + back_h * 0.5, seat_z + 0.22 + back_h * 0.13), Vector3(16.0, 0.0, 0.0), 0.045)
+		b.box("seat", seat, Vector3(0.24, 0.10, 0.09), Vector3(x_pos, cushion_y + 0.07 + back_h, seat_z + 0.20 + back_h * 0.26), Vector3(16.0, 0.0, 0.0), 0.03)
+	if rear - seat_z > 0.95:
+		b.box("seat", seat, Vector3(half * 1.5, 0.11, 0.38), Vector3(0.0, cushion_y, seat_z + 0.78), Vector3.ZERO, 0.045)
+		b.box("seat", seat, Vector3(half * 1.5, back_h * 0.8, 0.12), Vector3(0.0, cushion_y + 0.05 + back_h * 0.4, seat_z + 0.99 + back_h * 0.10), Vector3(16.0, 0.0, 0.0), 0.045)
+	_steering_wheel(b, Vector3(-0.33, cushion_y + 0.20, seat_z - 0.24), 64.0)
+	b.cyl("interior", interior, 0.024, 0.20, Vector3(-0.33, cushion_y + 0.17, seat_z - 0.335), Vector3(64.0, 0.0, 0.0), 8)
+	b.box("interior", interior, Vector3(0.20, 0.05, 0.03), Vector3(0.0, belt + 0.135, front + 0.26), Vector3.ZERO, 0.012)
+
+
+func _steering_wheel(b: Builder, at: Vector3, tilt_deg: float) -> void:
+	var interior: Material = _mat("interior")
+	var chrome: Material = _mat("chrome")
+	b.torus("interior", interior, 0.100, 0.132, at, Vector3(tilt_deg, 0.0, 0.0), 18, 6)
+	var basis: Basis = Basis.from_euler(Vector3(deg_to_rad(tilt_deg), 0.0, 0.0))
+	b.orient_box("interior", interior, Vector3(0.24, 0.022, 0.03), Transform3D(basis, at), 0.008)
+	b.orient_box("interior", interior, Vector3(0.03, 0.022, 0.105), Transform3D(basis, at + basis * Vector3(0.0, -0.06, 0.0)), 0.008)
+	b.cyl("interior_chrome", chrome, 0.034, 0.05, at, Vector3(tilt_deg, 0.0, 0.0), 12)
+
+
+# --- Wheels ----------------------------------------------------------------
+
+func _build_wheels() -> void:
+	var left_mesh: ArrayMesh = _wheel_mesh(_kit.get("wheel_left", {}) as Dictionary)
+	var right_mesh: ArrayMesh = _wheel_mesh(_kit.get("wheel_right", {}) as Dictionary)
+	for i: int in range(WHEEL_MOUNTS.size()):
+		var root: Node3D = Node3D.new()
+		root.name = "Wheel%d" % i
+		root.position = WHEEL_MOUNTS[i] - Vector3(0.0, REST_LENGTH, 0.0)
+		add_child(root)
+		var spinner: Node3D = Node3D.new()
+		spinner.name = "Spin"
+		root.add_child(spinner)
+		var tire: MeshInstance3D = MeshInstance3D.new()
+		tire.name = "Wheel"
+		tire.mesh = right_mesh if WHEEL_MOUNTS[i].x > 0.0 else left_mesh
+		spinner.add_child(tire)
+		_wheel_roots.append(root)
+		_wheel_spinners.append(spinner)
+	if body_style == BodyStyle.PICKUP:
+		var spare: MeshInstance3D = MeshInstance3D.new()
+		spare.name = "SpareTire"
+		spare.mesh = left_mesh
+		spare.position = Vector3(-0.22, _body_bounds.position.y + 0.90, _glass_bounds.end.z + 0.48)
+		spare.rotation.z = deg_to_rad(90.0)
+		add_child(spare)
+
+
+func _wheel_mesh(batches: Dictionary) -> ArrayMesh:
+	var b: Builder = Builder.new()
+	_append_batches(b, batches, {"rubber": _mat("rubber"), "rim_dark": _mat("rim_dark"), "rim": _mat("rim")})
+	return b.commit(["rubber", "rim_dark", "rim"])
+
+
+# --- Lamps -----------------------------------------------------------------
+
+func _build_lamps() -> void:
+	var anchors: Array = _kit.get("anchors", []) as Array
+	for side: float in [-1.0, 1.0]:
+		var suffix: String = "L" if side < 0.0 else "R"
+		var slot: int = 0 if side < 0.0 else 1
+		var head_pos: Vector3 = Vector3(side * 0.56, _body_bounds.position.y + _body_bounds.size.y * 0.49, _body_bounds.position.z + 0.03)
+		var tail_pos: Vector3 = Vector3(side * 0.58, _body_bounds.position.y + _body_bounds.size.y * 0.50, _body_bounds.end.z - 0.03)
+		if anchors.size() >= 4:
+			var head_anchor: Vector3 = anchors[slot] as Vector3
+			var tail_anchor: Vector3 = anchors[slot + 2] as Vector3
+			if head_anchor != Vector3.ZERO:
+				head_pos = Vector3(head_anchor.x, head_anchor.y, minf(head_anchor.z, _body_bounds.position.z + 0.06))
+			if tail_anchor != Vector3.ZERO:
+				tail_pos = Vector3(tail_anchor.x, tail_anchor.y, maxf(tail_anchor.z, _body_bounds.end.z - 0.06))
+		var head_builder: Builder = Builder.new()
+		head_builder.box("lens", _headlight_material, Vector3(0.20, 0.115, 0.04), Vector3.ZERO, Vector3.ZERO, 0.03)
+		head_builder.box("lens", _headlight_material, Vector3(0.10, 0.07, 0.02), Vector3(0.0, 0.0, -0.022), Vector3.ZERO, 0.02)
+		head_builder.instance(self, "Headlight%s" % suffix, ["lens"]).position = head_pos
+		var tail_builder: Builder = Builder.new()
+		tail_builder.box("lens", _taillight_material, Vector3(0.26, 0.105, 0.04), Vector3.ZERO, Vector3.ZERO, 0.022)
+		tail_builder.instance(self, "TailLight%s" % suffix, ["lens"]).position = tail_pos
+
+
+# --- Wheel animation -------------------------------------------------------
+
+func apply_wheels(steer_angle: float, rolls: PackedFloat32Array, grounded: Array[bool], compression: PackedFloat32Array) -> void:
+	for i: int in range(_wheel_roots.size()):
+		var comp: float = compression[i] if i < compression.size() else 0.0
+		if not grounded[i]:
+			comp = 0.0
+		var drop: float = REST_LENGTH * (1.0 - comp)
+		_wheel_roots[i].position = WHEEL_MOUNTS[i] - Vector3(0.0, drop, 0.0)
+		_wheel_roots[i].rotation.y = steer_angle if i < 2 else 0.0
+		_wheel_spinners[i].rotation.x = rolls[i] if i < rolls.size() else 0.0
+
+
+# --- Mesh batching ---------------------------------------------------------
+
+class Builder:
+	var tools: Dictionary = {}
+	var materials: Dictionary = {}
+
+	func tool(key: String, material: Material) -> SurfaceTool:
+		if not tools.has(key):
+			var st: SurfaceTool = SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			tools[key] = st
+			materials[key] = material
+		return tools[key] as SurfaceTool
+
+	## Appends one pre-baked triangle batch (packed positions and normals).
+	func batch(key: String, material: Material, data: Dictionary) -> void:
+		var positions: PackedVector3Array = data["positions"]
+		var normals: PackedVector3Array = data["normals"]
+		if positions.is_empty():
+			return
+		var st: SurfaceTool = tool(key, material)
+		for i: int in range(positions.size()):
+			st.set_normal(normals[i] if i < normals.size() else Vector3.UP)
+			st.set_uv(Vector2.ZERO)
+			st.set_color(Color.WHITE)
+			st.add_vertex(positions[i])
+
+	func box(key: String, material: Material, size: Vector3, at: Vector3, rot_deg: Vector3 = Vector3.ZERO, bevel: float = 0.03) -> void:
+		orient_box(key, material, size, Transform3D(Basis.from_euler(rot_deg * (PI / 180.0)), at), bevel)
+
+	func orient_box(key: String, material: Material, size: Vector3, xform: Transform3D, bevel: float = 0.03) -> void:
+		var mesh: ArrayMesh = MeshKit.bevel_box(size, bevel, null)
+		append_mesh(key, material, mesh, xform)
+
+	## Appends any primitive or array mesh (indexed or not) with transformed normals.
+	func append_mesh(key: String, material: Material, mesh: Mesh, xform: Transform3D) -> void:
+		var st: SurfaceTool = tool(key, material)
+		var arrays: Array = (mesh as ArrayMesh).surface_get_arrays(0) if mesh is ArrayMesh else mesh.get_mesh_arrays()
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+		var count: int = indices.size() if indices.size() > 0 else verts.size()
+		var n_basis: Basis = xform.basis.inverse().transposed()
+		for k: int in range(count):
+			var idx: int = indices[k] if indices.size() > 0 else k
+			var normal: Vector3 = normals[idx] if idx < normals.size() else Vector3.UP
+			st.set_normal((n_basis * normal).normalized())
+			st.set_uv(Vector2.ZERO)
+			st.set_color(Color.WHITE)
+			st.add_vertex(xform * verts[idx])
+
+	func cyl(key: String, material: Material, radius: float, height: float, at: Vector3, rot_deg: Vector3 = Vector3.ZERO, segments: int = 12) -> void:
+		var mesh: CylinderMesh = CylinderMesh.new()
+		mesh.top_radius = radius
+		mesh.bottom_radius = radius
+		mesh.height = height
+		mesh.radial_segments = segments
+		mesh.rings = 1
+		var basis: Basis = Basis.from_euler(rot_deg * (PI / 180.0))
+		append_mesh(key, material, mesh, Transform3D(basis, at))
+
+	func torus(key: String, material: Material, inner: float, outer: float, at: Vector3, rot_deg: Vector3 = Vector3.ZERO, rings: int = 16, ring_segments: int = 6) -> void:
+		var mesh: TorusMesh = TorusMesh.new()
+		mesh.inner_radius = inner
+		mesh.outer_radius = outer
+		mesh.rings = rings
+		mesh.ring_segments = ring_segments
+		var basis: Basis = Basis.from_euler(rot_deg * (PI / 180.0))
+		append_mesh(key, material, mesh, Transform3D(basis, at))
+
+	## Commits the named batches into one mesh (one surface per material).
+	func commit(keys: Array[String]) -> ArrayMesh:
+		var result: ArrayMesh = ArrayMesh.new()
+		for key: String in keys:
+			if not tools.has(key):
+				continue
+			var st: SurfaceTool = tools[key] as SurfaceTool
+			var mesh: ArrayMesh = st.commit()
+			tools.erase(key)
+			if mesh == null or mesh.get_surface_count() == 0:
+				continue
+			result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, mesh.surface_get_arrays(0))
+			result.surface_set_material(result.get_surface_count() - 1, materials[key] as Material)
+		return result
+
+	func instance(parent: Node3D, node_name: String, keys: Array[String]) -> MeshInstance3D:
+		var instance_node: MeshInstance3D = MeshInstance3D.new()
+		instance_node.name = node_name
+		instance_node.mesh = commit(keys)
+		parent.add_child(instance_node)
+		return instance_node

@@ -1,0 +1,543 @@
+class_name InfiniteChunkBuilder
+extends RefCounted
+## Builds one deterministic chunk (terrain, road ribbon and scenery) from its
+## integer chunk coordinates. No RNG state outlives the call.
+
+const ROAD_STEP: float = 4.0
+const TERRAIN_SHADOW: float = 0.86
+const MAX_TREES: int = 38
+const MIN_TREES: int = 24
+
+var world: Node3D
+var _heights: PackedFloat32Array = PackedFloat32Array()
+var _side: int = 17
+var _grid_step: float = 6.0
+var _grid_x0: float = 0.0
+var _grid_z0: float = 0.0
+var _corner_w: Array[Vector3] = []
+var _pine_mesh: ArrayMesh
+var _oak_mesh: ArrayMesh
+var _bush_mesh: ArrayMesh
+var _rock_mesh: ArrayMesh
+
+
+func _init(p_world: Node3D) -> void:
+	world = p_world
+	_pine_mesh = _make_pine_mesh()
+	_oak_mesh = _make_oak_mesh()
+	_bush_mesh = _make_bush_mesh()
+	_rock_mesh = _make_rock_mesh()
+
+
+func build(key: Vector2i) -> Node3D:
+	var root: Node3D = Node3D.new()
+	root.name = "Chunk_%d_%d" % [key.x, key.y]
+	_build_terrain(root, key)
+	_build_road(root, key)
+	_build_scenery(root, key)
+	return root
+
+
+## Terrain ------------------------------------------------------------------
+
+func _build_terrain(root: Node3D, key: Vector2i) -> void:
+	var n: int = int(world.cells)
+	var size: float = float(world.chunk_size)
+	var step: float = size / float(n)
+	var x0: float = float(key.x) * size
+	var z0: float = float(key.y) * size
+	var side: int = n + 1
+	_grid_step = step
+	_grid_x0 = x0
+	_grid_z0 = z0
+	_side = side
+	var biome: InfiniteBiomeField = world.biome_field
+	_corner_w = [
+		biome.weights(x0, z0), biome.weights(x0 + size, z0),
+		biome.weights(x0, z0 + size), biome.weights(x0 + size, z0 + size),
+	]
+	var center_w: Vector3 = (_corner_w[0] + _corner_w[1] + _corner_w[2] + _corner_w[3]) * 0.25
+	var pal: Dictionary = world.chunk_palette(center_w)
+	var grass_a: Color = pal["grass_a"] as Color
+	var grass_b: Color = pal["grass_b"] as Color
+	var high: Color = pal["high"] as Color
+	var slope: Color = pal["slope"] as Color
+
+	# The base terrain is low-frequency (wavelengths >= 350 m), so sampling it
+	# on a 5x5 coarse grid and interpolating is visually identical to exact
+	# per-vertex evaluation and keeps chunk generation cheap.
+	var g: int = 5
+	var coarse_h: PackedFloat32Array = PackedFloat32Array()
+	var coarse_noise: PackedFloat32Array = PackedFloat32Array()
+	coarse_h.resize(g * g)
+	coarse_noise.resize(g * g)
+	for j: int in range(g):
+		var zc: float = z0 + size * float(j) / float(g - 1)
+		for i: int in range(g):
+			var xc: float = x0 + size * float(i) / float(g - 1)
+			coarse_h[j * g + i] = world._base_height(xc, zc)
+			coarse_noise[j * g + i] = _color_noise(xc, zc)
+
+	var road: InfiniteRoadField = world.road
+	var road_x0: float = road.road_x(z0)
+	var road_x1: float = road.road_x(z0 + size)
+	var road_min: float = minf(road_x0, road_x1)
+	var road_max: float = maxf(road_x0, road_x1)
+	for k: int in range(1, 8):
+		var rx: float = road.road_x(z0 + size * float(k) / 8.0)
+		road_min = minf(road_min, rx)
+		road_max = maxf(road_max, rx)
+	var road_touch: float = InfiniteRoadField.CARVE_END + 1.0
+	var has_road: bool = not (road_max + road_touch < x0 or road_min - road_touch > x0 + size)
+
+	var heights: PackedFloat32Array = PackedFloat32Array()
+	heights.resize(side * side)
+	var colors: PackedColorArray = PackedColorArray()
+	colors.resize(side * side)
+	var inv_step_n: float = 1.0 / float(n)
+	for iz: int in range(side):
+		var tz: float = float(iz) * inv_step_n
+		var z: float = z0 + float(iz) * step
+		var rx_row: float = 0.0
+		var ry_row: float = 0.0
+		var inv_row: float = 1.0
+		if has_road:
+			rx_row = road.road_x(z)
+			var rdx: float = road.road_dx(z)
+			inv_row = 1.0 / sqrt(1.0 + rdx * rdx)
+			ry_row = world._base_height(rx_row, z) - 0.16
+		var fz: float = clampf(tz, 0.0, 0.9999) * float(g - 1)
+		var iz0: int = floori(fz)
+		var lz: float = fz - float(iz0)
+		var row0: int = iz0 * g
+		var row1: int = row0 + g
+		for ix: int in range(side):
+			var tx: float = float(ix) * inv_step_n
+			var x: float = x0 + float(ix) * step
+			var idx: int = iz * side + ix
+			var fx: float = clampf(tx, 0.0, 0.9999) * float(g - 1)
+			var ix0: int = floori(fx)
+			var lx: float = fx - float(ix0)
+			var h: float = lerpf(lerpf(coarse_h[row0 + ix0], coarse_h[row0 + ix0 + 1], lx), lerpf(coarse_h[row1 + ix0], coarse_h[row1 + ix0 + 1], lx), lz)
+			if has_road:
+				var lat: float = absf(x - rx_row) * inv_row
+				if lat < InfiniteRoadField.CARVE_END:
+					var blend: float = smoothstep(InfiniteRoadField.CARVE_END, InfiniteRoadField.CARVE_START, lat)
+					h = lerpf(h, ry_row, blend)
+			heights[idx] = h
+			var noise: float = lerpf(lerpf(coarse_noise[row0 + ix0], coarse_noise[row0 + ix0 + 1], lx), lerpf(coarse_noise[row1 + ix0], coarse_noise[row1 + ix0 + 1], lx), lz)
+			colors[idx] = grass_a.lerp(grass_b, noise).lerp(high, clampf((h - 8.0) * 0.125, 0.0, 1.0) * 0.65)
+	_heights = heights
+
+	var verts: PackedVector3Array = PackedVector3Array()
+	var normals: PackedVector3Array = PackedVector3Array()
+	var vcolors: PackedColorArray = PackedColorArray()
+	var faces: PackedVector3Array = PackedVector3Array()
+	verts.resize(n * n * 6)
+	normals.resize(n * n * 6)
+	vcolors.resize(n * n * 6)
+	faces.resize(n * n * 6)
+	var cursor: int = 0
+	for iz: int in range(n):
+		var za: float = z0 + float(iz) * step
+		var zb: float = za + step
+		for ix: int in range(n):
+			var xa: float = x0 + float(ix) * step
+			var xb: float = xa + step
+			var i00: int = iz * side + ix
+			var i10: int = i00 + 1
+			var i01: int = i00 + side
+			var i11: int = i01 + 1
+			var h00: float = heights[i00]
+			var h10: float = heights[i10]
+			var h01: float = heights[i01]
+			var h11: float = heights[i11]
+			var p00: Vector3 = Vector3(xa, h00, za)
+			var p10: Vector3 = Vector3(xb, h10, za)
+			var p01: Vector3 = Vector3(xa, h01, zb)
+			var p11: Vector3 = Vector3(xb, h11, zb)
+			if absf(h00 - h11) <= absf(h10 - h01):
+				cursor = _terrain_tri(verts, normals, vcolors, faces, cursor, p00, p10, p11, colors[i00], colors[i10], colors[i11], slope)
+				cursor = _terrain_tri(verts, normals, vcolors, faces, cursor, p00, p11, p01, colors[i00], colors[i11], colors[i01], slope)
+			else:
+				cursor = _terrain_tri(verts, normals, vcolors, faces, cursor, p00, p10, p01, colors[i00], colors[i10], colors[i01], slope)
+				cursor = _terrain_tri(verts, normals, vcolors, faces, cursor, p10, p11, p01, colors[i10], colors[i11], colors[i01], slope)
+
+	var mesh: ArrayMesh = ArrayMesh.new()
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = vcolors
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.surface_set_material(0, world.terrain_material)
+	var terrain: MeshInstance3D = MeshInstance3D.new()
+	terrain.name = "Terrain"
+	terrain.mesh = mesh
+	terrain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	root.add_child(terrain)
+
+	var body: StaticBody3D = StaticBody3D.new()
+	body.name = "TerrainBody"
+	body.set_meta("surface", "grass")
+	body.set_meta("kind", "ground")
+	var shape: CollisionShape3D = CollisionShape3D.new()
+	var concave: ConcavePolygonShape3D = ConcavePolygonShape3D.new()
+	concave.backface_collision = true
+	concave.set_faces(faces)
+	shape.shape = concave
+	body.add_child(shape)
+	root.add_child(body)
+
+
+func _color_noise(x: float, z: float) -> float:
+	return 0.5 + 0.5 * sin(x * 0.041 + sin(z * 0.037) * 2.0) * cos(z * 0.029 - x * 0.013)
+
+
+func _grid_sample(values: PackedFloat32Array, g: int, tx: float, tz: float) -> float:
+	var fx: float = clampf(tx, 0.0, 0.9999) * float(g - 1)
+	var fz: float = clampf(tz, 0.0, 0.9999) * float(g - 1)
+	var ix: int = floori(fx)
+	var iz: int = floori(fz)
+	var lx: float = fx - float(ix)
+	var lz: float = fz - float(iz)
+	var i00: int = iz * g + ix
+	var a: float = values[i00]
+	var b: float = values[i00 + 1]
+	var c: float = values[i00 + g]
+	var d: float = values[i00 + g + 1]
+	return lerpf(lerpf(a, b, lx), lerpf(c, d, lx), lz)
+
+
+func _terrain_tri(verts: PackedVector3Array, normals: PackedVector3Array, vcolors: PackedColorArray, faces: PackedVector3Array, cursor: int, a: Vector3, b: Vector3, c: Vector3, ca: Color, cb: Color, cc: Color, slope: Color) -> int:
+	var normal: Vector3 = (b - a).cross(c - a).normalized()
+	if normal.y < 0.0:
+		var tmp: Vector3 = b
+		b = c
+		c = tmp
+		normal = -normal
+	var color: Color = ca
+	if normal.y < TERRAIN_SHADOW:
+		color = color.lerp(slope, clampf((TERRAIN_SHADOW - normal.y) / 0.25, 0.0, 1.0))
+	verts[cursor] = a
+	verts[cursor + 1] = b
+	verts[cursor + 2] = c
+	for k: int in range(3):
+		normals[cursor + k] = normal
+		vcolors[cursor + k] = color
+		faces[cursor + k] = verts[cursor + k]
+	return cursor + 3
+
+
+## Road ---------------------------------------------------------------------
+
+func _build_road(root: Node3D, key: Vector2i) -> void:
+	var size: float = float(world.chunk_size)
+	var x0: float = float(key.x) * size
+	var z0: float = float(key.y) * size
+	var road: InfiniteRoadField = world.road
+	var margin: float = InfiniteRoadField.ROAD_HALF + InfiniteRoadField.SHOULDER + 1.5
+	var segments: int = int(round(size / ROAD_STEP))
+	var min_x: float = INF
+	var max_x: float = -INF
+	for i: int in range(segments + 1):
+		var rx: float = road.road_x(z0 + float(i) * ROAD_STEP)
+		min_x = minf(min_x, rx)
+		max_x = maxf(max_x, rx)
+	if max_x + margin < x0 or min_x - margin > x0 + size:
+		return
+
+	var deck_v: PackedVector3Array = PackedVector3Array()
+	var deck_n: PackedVector3Array = PackedVector3Array()
+	var deck_uv: PackedVector2Array = PackedVector2Array()
+	var deck_c: PackedColorArray = PackedColorArray()
+	var deck_f: PackedVector3Array = PackedVector3Array()
+	var sh_v: PackedVector3Array = PackedVector3Array()
+	var sh_n: PackedVector3Array = PackedVector3Array()
+	var sh_uv: PackedVector2Array = PackedVector2Array()
+	var sh_c: PackedColorArray = PackedColorArray()
+	var sh_f: PackedVector3Array = PackedVector3Array()
+	var ln_v: PackedVector3Array = PackedVector3Array()
+	var ln_n: PackedVector3Array = PackedVector3Array()
+	var ln_c: PackedColorArray = PackedColorArray()
+
+	var half: float = InfiniteRoadField.ROAD_HALF
+	var outer: float = half + InfiniteRoadField.SHOULDER
+	var prev_l: Vector3 = Vector3.ZERO
+	var prev_r: Vector3 = Vector3.ZERO
+	var prev_sl: Vector3 = Vector3.ZERO
+	var prev_sr: Vector3 = Vector3.ZERO
+	var prev_cl: Vector3 = Vector3.ZERO
+	var prev_cr: Vector3 = Vector3.ZERO
+	for i: int in range(segments + 1):
+		var zz: float = z0 + float(i) * ROAD_STEP
+		var rx: float = road.road_x(zz)
+		var rdx: float = road.road_dx(zz)
+		var inv_len: float = 1.0 / sqrt(1.0 + rdx * rdx)
+		var pos: Vector3 = Vector3(rx, world._base_height(rx, zz), zz)
+		var right: Vector3 = Vector3(inv_len, 0.0, -rdx * inv_len)
+		var l: Vector3 = pos - right * half + Vector3(0.0, 0.04, 0.0)
+		var r: Vector3 = pos + right * half + Vector3(0.0, 0.04, 0.0)
+		var sl: Vector3 = pos - right * outer + Vector3(0.0, -0.10, 0.0)
+		var sr: Vector3 = pos + right * outer + Vector3(0.0, -0.10, 0.0)
+		var cl: Vector3 = pos - right * 0.07 + Vector3(0.0, 0.058, 0.0)
+		var cr: Vector3 = pos + right * 0.07 + Vector3(0.0, 0.058, 0.0)
+		if i > 0:
+			var tint: float = 0.93 + 0.07 * InfiniteBiomeField.hash01(key.x * 7 + key.y, i, 5)
+			_quad_tex(deck_v, deck_n, deck_uv, deck_c, deck_f, prev_l, prev_r, r, l, Color(tint, tint, tint), true)
+			_quad_tex(sh_v, sh_n, sh_uv, sh_c, sh_f, prev_sl, prev_l, l, sl, Color.WHITE, true)
+			_quad_tex(sh_v, sh_n, sh_uv, sh_c, sh_f, prev_r, prev_sr, sr, r, Color.WHITE, true)
+			if posmod(key.y * segments + i - 1, 4) < 2:
+				_quad_plain(ln_v, ln_n, ln_c, prev_cl, prev_cr, cr, cl, Color.WHITE)
+		prev_l = l
+		prev_r = r
+		prev_sl = sl
+		prev_sr = sr
+		prev_cl = cl
+		prev_cr = cr
+
+	_add_mesh(root, "RoadDeck", deck_v, deck_n, deck_uv, deck_c, world.asphalt_material)
+	_add_mesh(root, "RoadShoulder", sh_v, sh_n, sh_uv, sh_c, world.dirt_material)
+	_add_mesh(root, "RoadLines", ln_v, ln_n, PackedVector2Array(), ln_c, world.line_material)
+	_add_body(root, "RoadBody", deck_f, "asphalt", "road")
+	_add_body(root, "ShoulderBody", sh_f, "dirt", "shoulder")
+
+
+func _quad_tex(v: PackedVector3Array, n: PackedVector3Array, uv: PackedVector2Array, c: PackedColorArray, faces: PackedVector3Array, a: Vector3, b: Vector3, c2: Vector3, d: Vector3, color: Color, collide: bool) -> void:
+	_tex_tri(v, n, uv, c, faces, a, b, c2, color, collide)
+	_tex_tri(v, n, uv, c, faces, a, c2, d, color, collide)
+
+
+func _tex_tri(v: PackedVector3Array, n: PackedVector3Array, uv: PackedVector2Array, c: PackedColorArray, faces: PackedVector3Array, p0: Vector3, p1: Vector3, p2: Vector3, color: Color, collide: bool) -> void:
+	var normal: Vector3 = (p1 - p0).cross(p2 - p0).normalized()
+	if normal.y < 0.0:
+		var tmp: Vector3 = p1
+		p1 = p2
+		p2 = tmp
+		normal = -normal
+	for point: Vector3 in [p0, p1, p2]:
+		v.append(point)
+		n.append(normal)
+		uv.append(MeshMerge.uv_ground(point))
+		c.append(color)
+	if collide:
+		faces.append(p0)
+		faces.append(p1)
+		faces.append(p2)
+
+
+func _quad_plain(v: PackedVector3Array, n: PackedVector3Array, c: PackedColorArray, a: Vector3, b: Vector3, c2: Vector3, d: Vector3, color: Color) -> void:
+	for tri: Array in [[a, b, c2], [a, c2, d]]:
+		var p0: Vector3 = tri[0]
+		var p1: Vector3 = tri[1]
+		var p2: Vector3 = tri[2]
+		var normal: Vector3 = (p1 - p0).cross(p2 - p0).normalized()
+		if normal.y < 0.0:
+			var tmp: Vector3 = p1
+			p1 = p2
+			p2 = tmp
+			normal = -normal
+		for point: Vector3 in [p0, p1, p2]:
+			v.append(point)
+			n.append(normal)
+			c.append(color)
+
+
+func _add_mesh(root: Node3D, node_name: String, v: PackedVector3Array, n: PackedVector3Array, uv: PackedVector2Array, c: PackedColorArray, material: Material) -> void:
+	if v.is_empty():
+		return
+	var mesh: ArrayMesh = ArrayMesh.new()
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = v
+	arrays[Mesh.ARRAY_NORMAL] = n
+	arrays[Mesh.ARRAY_COLOR] = c
+	if not uv.is_empty():
+		arrays[Mesh.ARRAY_TEX_UV] = uv
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.surface_set_material(0, material)
+	var node: MeshInstance3D = MeshInstance3D.new()
+	node.name = node_name
+	node.mesh = mesh
+	root.add_child(node)
+
+
+func _add_body(root: Node3D, node_name: String, faces: PackedVector3Array, surface: String, kind: String) -> void:
+	if faces.is_empty():
+		return
+	var body: StaticBody3D = StaticBody3D.new()
+	body.name = node_name
+	body.set_meta("surface", surface)
+	body.set_meta("kind", kind)
+	var shape: CollisionShape3D = CollisionShape3D.new()
+	var concave: ConcavePolygonShape3D = ConcavePolygonShape3D.new()
+	concave.backface_collision = true
+	concave.set_faces(faces)
+	shape.shape = concave
+	body.add_child(shape)
+	root.add_child(body)
+
+
+## Scenery ------------------------------------------------------------------
+
+func _grid_height(x: float, z: float) -> float:
+	var lim: float = float(_side - 1) - 0.0001
+	var fx: float = clampf((x - _grid_x0) / _grid_step, 0.0, lim)
+	var fz: float = clampf((z - _grid_z0) / _grid_step, 0.0, lim)
+	var ix: int = floori(fx)
+	var iz: int = floori(fz)
+	var tx: float = fx - float(ix)
+	var tz: float = fz - float(iz)
+	var i00: int = iz * _side + ix
+	var h00: float = _heights[i00]
+	var h10: float = _heights[i00 + 1]
+	var h01: float = _heights[i00 + _side]
+	var h11: float = _heights[i00 + _side + 1]
+	return lerpf(lerpf(h00, h10, tx), lerpf(h01, h11, tx), tz)
+
+
+func _weights_at(x: float, z: float) -> Vector3:
+	var tx: float = clampf((x - _grid_x0) / (_grid_step * float(_side - 1)), 0.0, 1.0)
+	var tz: float = clampf((z - _grid_z0) / (_grid_step * float(_side - 1)), 0.0, 1.0)
+	var left_w: Vector3 = _corner_w[0].lerp(_corner_w[2], tz)
+	var right_w: Vector3 = _corner_w[1].lerp(_corner_w[3], tz)
+	return left_w.lerp(right_w, tx)
+
+func _build_scenery(root: Node3D, key: Vector2i) -> void:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = InfiniteBiomeField.hash_int(key.x, key.y, 77)
+	var size: float = float(world.chunk_size)
+	var x0: float = float(key.x) * size
+	var z0: float = float(key.y) * size
+	var road: InfiniteRoadField = world.road
+	var trees: int = MIN_TREES + int(InfiniteBiomeField.hash01(key.x, key.y, 78) * float(MAX_TREES - MIN_TREES))
+	var pine_xf: Array[Transform3D] = []
+	var pine_col: Array[Color] = []
+	var oak_xf: Array[Transform3D] = []
+	var oak_col: Array[Color] = []
+	var placed: int = 0
+	var attempts: int = 0
+	while placed < trees and attempts < trees * 4:
+		attempts += 1
+		var x: float = x0 + 3.0 + rng.randf() * (size - 6.0)
+		var z: float = z0 + 3.0 + rng.randf() * (size - 6.0)
+		if road.lateral(x, z) < InfiniteRoadField.ROAD_HALF + InfiniteRoadField.SHOULDER + 2.4:
+			continue
+		var h: float = _grid_height(x, z)
+		if absf(_grid_height(x + 2.5, z) - h) > 1.1 or absf(_grid_height(x, z + 2.5) - h) > 1.1:
+			continue
+		var w: Vector3 = _weights_at(x, z)
+		var biome_index: int = _dominant(w)
+		var pal: Dictionary = world.palette(biome_index)
+		var pine_prob: float = 0.35 + w.y * 0.5
+		var s: float = 0.8 + rng.randf() * 0.8
+		var basis: Basis = Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * (0.85 + rng.randf() * 0.3), s))
+		var xf: Transform3D = Transform3D(basis, Vector3(x, h - 0.05, z))
+		var brightness: float = 0.86 + rng.randf() * 0.18
+		if rng.randf() < pine_prob:
+			var pine_colors: Array = pal["pine"] as Array
+			var tint: Color = pine_colors[rng.randi_range(0, pine_colors.size() - 1)] as Color
+			pine_xf.append(xf)
+			pine_col.append(tint * brightness)
+		else:
+			var oak_colors: Array = pal["oak"] as Array
+			var tint2: Color = oak_colors[rng.randi_range(0, oak_colors.size() - 1)] as Color
+			oak_xf.append(xf)
+			oak_col.append(tint2 * brightness)
+		placed += 1
+
+	var bush_xf: Array[Transform3D] = []
+	var bush_col: Array[Color] = []
+	var bushes: int = 6 + int(InfiniteBiomeField.hash01(key.x, key.y, 79) * 8.0)
+	var rock_xf: Array[Transform3D] = []
+	var rock_col: Array[Color] = []
+	var rocks: int = 2 + int(InfiniteBiomeField.hash01(key.x, key.y, 80) * 4.0)
+	attempts = 0
+	var placed_bush: int = 0
+	while placed_bush < bushes and attempts < bushes * 8:
+		attempts += 1
+		var x2: float = x0 + 2.0 + rng.randf() * (size - 4.0)
+		var z2: float = z0 + 2.0 + rng.randf() * (size - 4.0)
+		if road.lateral(x2, z2) < InfiniteRoadField.ROAD_HALF + InfiniteRoadField.SHOULDER + 1.6:
+			continue
+		var s2: float = 0.6 + rng.randf() * 0.7
+		bush_xf.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s2, s2, s2)), Vector3(x2, _grid_height(x2, z2) - 0.05, z2)))
+		bush_col.append(Color(0.42, 0.58, 0.30) * (0.85 + rng.randf() * 0.25))
+		placed_bush += 1
+	attempts = 0
+	var placed_rock: int = 0
+	while placed_rock < rocks and attempts < rocks * 8:
+		attempts += 1
+		var x3: float = x0 + 2.0 + rng.randf() * (size - 4.0)
+		var z3: float = z0 + 2.0 + rng.randf() * (size - 4.0)
+		if road.lateral(x3, z3) < InfiniteRoadField.ROAD_HALF + InfiniteRoadField.SHOULDER + 1.2:
+			continue
+		var s3: float = 0.5 + rng.randf() * 0.9
+		rock_xf.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s3, s3 * (0.6 + rng.randf() * 0.4), s3)), Vector3(x3, _grid_height(x3, z3) - 0.08, z3)))
+		rock_col.append(Color(0.9 + rng.randf() * 0.15, 0.9 + rng.randf() * 0.15, 0.9 + rng.randf() * 0.15))
+		placed_rock += 1
+
+	_add_multimesh(root, "Pines", _pine_mesh, pine_xf, pine_col, true)
+	_add_multimesh(root, "Oaks", _oak_mesh, oak_xf, oak_col, true)
+	_add_multimesh(root, "Bushes", _bush_mesh, bush_xf, bush_col, false)
+	_add_multimesh(root, "Rocks", _rock_mesh, rock_xf, rock_col, false)
+
+
+func _dominant(w: Vector3) -> int:
+	if w.y >= w.x and w.y >= w.z:
+		return InfiniteBiomeField.ALPINE
+	if w.z >= w.x:
+		return InfiniteBiomeField.COAST
+	return InfiniteBiomeField.VALE
+
+
+func _add_multimesh(root: Node3D, node_name: String, mesh: ArrayMesh, transforms: Array[Transform3D], colors: Array[Color], shadows: bool) -> void:
+	if transforms.is_empty():
+		return
+	var mm: MultiMesh = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = mesh
+	mm.instance_count = transforms.size()
+	for i: int in range(transforms.size()):
+		mm.set_instance_transform(i, transforms[i])
+		mm.set_instance_color(i, colors[i])
+	var node: MultiMeshInstance3D = MultiMeshInstance3D.new()
+	node.name = node_name
+	node.multimesh = mm
+	node.material_override = world.scenery_material
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(node)
+
+
+func _make_pine_mesh() -> ArrayMesh:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	MeshMerge.cylinder(st, 0.28, 0.30, 2.2, 5, Transform3D(Basis.IDENTITY, Vector3(0.0, 1.1, 0.0)), Color(0.46, 0.37, 0.28))
+	MeshMerge.cylinder(st, 0.0, 1.9, 2.8, 7, Transform3D(Basis.IDENTITY, Vector3(0.0, 2.8, 0.0)), Color(0.86, 0.94, 0.88))
+	MeshMerge.cylinder(st, 0.0, 1.3, 2.4, 7, Transform3D(Basis.IDENTITY, Vector3(0.0, 4.3, 0.0)), Color(0.76, 0.86, 0.80))
+	return MeshMerge.finish(st, world.scenery_material)
+
+
+func _make_oak_mesh() -> ArrayMesh:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	MeshMerge.cylinder(st, 0.30, 0.36, 2.0, 5, Transform3D(Basis.IDENTITY, Vector3(0.0, 1.0, 0.0)), Color(0.46, 0.37, 0.28))
+	MeshMerge.cylinder(st, 0.4, 2.2, 2.4, 8, Transform3D(Basis.IDENTITY, Vector3(0.0, 2.5, 0.0)), Color(0.95, 1.0, 0.90))
+	MeshMerge.cylinder(st, 0.0, 1.8, 2.0, 8, Transform3D(Basis.IDENTITY, Vector3(0.0, 4.3, 0.0)), Color(0.84, 0.92, 0.80))
+	return MeshMerge.finish(st, world.scenery_material)
+
+
+func _make_bush_mesh() -> ArrayMesh:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	MeshMerge.cylinder(st, 0.4, 1.1, 1.2, 6, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.6, 0.0)), Color.WHITE)
+	return MeshMerge.finish(st, world.scenery_material)
+
+
+func _make_rock_mesh() -> ArrayMesh:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	MeshMerge.cylinder(st, 0.25, 1.0, 0.75, 6, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.35, 0.0)), Color(0.62, 0.60, 0.56))
+	MeshMerge.cylinder(st, 0.0, 0.85, 0.6, 6, Transform3D(Basis.IDENTITY, Vector3(0.0, 1.0, 0.0)), Color(0.72, 0.70, 0.66))
+	return MeshMerge.finish(st, world.scenery_material)

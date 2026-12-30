@@ -1,137 +1,266 @@
-# CRASHWORKS — Laboratório de Impacto
+# OPEN DRIVE
 
-Demo jogável de laboratório de impacto para **Godot 4.8 stable**. Configure um veículo, defina o lançamento, assista ao impacto, revise o replay e receba métricas, estrelas e recompensa. Robôs são abstratos; não há humanos, sangue, SDK de anúncios ou assets externos.
+Um sandbox de direção relaxante para navegador, feito em **Godot 4.8 stable**
+(GDScript tipado, renderer Compatibility / WebGL2, export Web single-threaded).
+Escolha a região, o clima, a hora do dia e o carro — e dirija sem pressa por
+uma estrada que **não termina**, com trânsito leve, sem disputa, sem contratos e
+sem progressão. Bater forte quebra o carro, mas **R** conserta e devolve à pista.
+Deslizar de lado rende pontos de deslize, sem punição.
 
-## 1. Target e restrições
+## O que há no jogo (0.4.0)
 
-- Godot 4.8, GDScript tipado, sem C#; renderer **Compatibility / WebGL2**.
-- Física explícita a **60 Hz** em `_physics_process`; apresentação, câmera e scrub em `_process`.
-- Export Web **single-threaded** (`variant/thread_support=false`).
-- Áudio runtime somente com `AudioStreamWAV` importados. A síntese fica no EditorScript `tools/generate_sfx.gd`; não há generator, reverb ou Doppler em runtime.
-- CPUParticles apenas. Não são usados GPUParticles, Decal, SDFGI, VoxelGI, volumetric fog ou ReflectionProbe.
-- O splash **TOQUE PARA ENTRAR** desbloqueia o áudio. Não há botão de fullscreen próprio.
+- **Mundo infinito em chunks**: a estrada é uma curva analítica que nunca acaba
+  (varia suave em z, sem emenda nem cerca), e o terreno, a vegetação e a
+  colisão são gerados em chunks de 96 m (grade 16×16) em volta do carro, com
+  anel de raio 2 — no máximo 25 chunks carregados, um construído por frame.
+  Dirigir para qualquer lado encontra mundo novo, não um mapa que se repete.
+- **Regiões viram biomas de verdade**: **Vale Sereno** (colinas verdes, pinheiros
+  e folhosas), **Alta Montanha** (relevo alto, pinheiros, neblina e neve) e
+  **Costa Dourada** (campos dourados, relevo baixo). A região escolhida no menu é
+  só o ponto de partida: os biomas se misturam de forma contínua e mudam o
+  terreno, as cores e as árvores pelo caminho.
+- **Quatro carros** com modelos Kenney Car Kit 3.1 (CC0): cupê, picape, hatch e
+  van — malhas low-poly reais, com rodas, faróis e lanternas; escolha no menu
+  inicial (ou `--car=<id>`).
+- **Clima** com transições suaves: limpo, chuva e neve. A chuva escurece e
+  espelha o asfalto, cresce as poças e levanta respingo; a neve cobre o chão,
+  esbranquiça a pista e reduz a aderência (asfalto seco 1,0; molhado 0,72;
+  poça 0,70; neve 0,46 — no mesmo teste de 2 s o carro faz 37, 36 e 23 km/h e
+  ainda esterça normalmente).
+- **Cinco perfis de atmosfera** — manhã, dourada, nublado, crepúsculo e noite —
+  com tonemap ACES, glow, névoa de profundidade, color grading em camada
+  própria (atrás do HUD) e uma camada de nuvens low-poly que acompanha o carro.
+  Faróis e lanternas acendem à noite, no crepúsculo, com tempo fechado e na
+  frenagem.
+- **Trânsito leve**: 4 carros de IA na faixa da direita da estrada infinita,
+  que freiam atrás de você (e entre si), retomam quando o caminho abre e voltam
+  para perto quando ficam para trás. Eles colidem de verdade, mas de forma
+  tolerante — empurram, não travam o jogo.
+- **Deslize com pontos**: enquanto o carro desliza de lado acima de ~22 km/h e
+  ~9° de deriva, um combo sobe de multiplicador (até ×5); ele fica vivo por
+  1,1 s depois do fim do deslize e então entra no total da sessão. O HUD mostra
+  o combo ao vivo e o melhor total fica salvo.
+- **Dano progressivo**: saúde de 100 a 0 conforme a pancada; retrovisores,
+  acessório do teto, para-choques e escapamento soltam como destroços físicos;
+  o carro perde potência, ganha puxada na direção e limite de velocidade, e um
+  carro destruído ainda roda devagar. **R repara** e devolve à estrada; o HUD
+  mostra a barra de dano.
+- **Acessibilidade e leitura**: a barra do HUD lista **F4 (clima)** e
+  **F6 (atmosfera)**, e um aviso rápido de primeira partida lembra as teclas
+  (incluindo F3, telemetria).
+- **Física própria e progressiva**: `RigidBody3D` + 4 raycasts de suspensão,
+  barra estabilizadora, curva de pneu com queda suave depois do pico, círculo
+  de atrito contínuo, transferência de carga, suspensão filtrada (sem tremer
+  no terreno facetado de 60 Hz) e **interpolação de física** ligada (movimento
+  suave acima de 60 FPS). A aderência muda por superfície (asfalto, molhado,
+  terra, grama, lama, poça, neve).
+- **Áudio gravado, licenças abertas**: os 12 WAVs são gravações/amostras CC0
+  (derrapagem CC-BY 3.0), registradas em `CREDITS.md`; o motor, a derrapagem e
+  o ambiente respondem a velocidade, superfície e clima.
 
-## 2. Estrutura principal
+## Como jogar
 
-```text
-autoload/
-  game_state.gd          # save v2 aditivo, progresso, settings, histórico em memória
-  audio_manager.gd       # WAV, buses, unlock, mute e volumes
-  l10n.gd                # EN + PT-BR
-  debug_overlay.gd       # F3 telemetry
-scripts/
-  main.gd                # Phase, launch, replay, report e actions HUD
-  lab_world.gd           # chamber, physics groups, snapshots e cameras
-  art/mesh_kit.gd        # cached procedural geometry/textures
-  vehicle_assembly.gd    # Buggy/Van/Truck + localized panel damage
-  dummy_ragdoll.gd       # abstract robot
-  obstacle.gd            # bricks/ramp/concrete/boxes/barrel/target
-  fx/impact_director.gd  # pooled CPUParticles/quads and overlays
-  camera/camera_director.gd # ten camera modes, auto cuts and photo mode
-  replay_recorder.gd     # fixed-step events/transforms/trauma/speed
-  ui/replay_timeline.gd  # colored markers and mouse/touch scrub
-  configurator.gd        # exact km/h, commands, presets and randomize
-  configurator_command.gd # executable undo/redo commands
-  quality_director.gd    # hysteretic auto-quality
-  input_setup.gd         # keyboard/gamepad InputMap
-  tutorial.gd            # contextual hints
-  contract_book.gd       # six contracts
-test/
-  smoke_runner.*, workflow_runner.*, splash_runner.*, stress_runner.*, debris_pool_runner.*
-  camera_runner.*, configurator_runner.*, replay_timeline_runner.*
-  contracts_runner.*, l10n_runner.*, save_migration_runner.*
-  determinism_runner.*, perf_budget_runner.*
-tools/
-  generate_sfx.gd        # 17 SFX + ambient = 18 WAVs
-  validate.py            # static acceptance checks
-  serve_web.py           # local Web server with WASM MIME
-```
+Abra o jogo, escolha região, clima, hora do dia e carro no cartão inicial e
+pressione **Dirigir** (ou simplesmente comece a dirigir: o cartão some ao
+primeiro comando). A estrada asfaltada segue para sempre: siga em frente e o
+bioma, o relevo e a vegetação mudam aos poucos. Cones, barris, caixas, fardos
+de feno e barreiras ficam às margens logo à frente do início e podem ser
+derrubados; as poças diminuem a aderência. Puxar o freio de mão numa curva
+rende pontos de deslize.
 
-As cenas são montadas por código para manter o projeto autocontido. A paleta e os helpers permanecem em `ThemeFactory`.
+| Ação | Teclado |
+| --- | --- |
+| Acelerar / frear / ré | **W S** ou **↑ ↓** |
+| Dirigir | **A D** ou **← →** |
+| Freio de mão | **Espaço** |
+| Voltar para a estrada mais próxima e reparar o carro | **R** |
+| Alternar câmera (perseguidora, ampla, capô) | **C** |
+| Pausa (voltar à estrada, reiniciar, restaurar cenário, volume) | **Esc** ou **P** |
+| Silenciar | **M** |
+| Telemetria | **F3** |
+| Alternar clima (limpo, chuva, neve) | **F4** |
+| Alternar atmosfera (manhã, dourada, nublado, crepúsculo, noite) | **F6** |
 
-## 3. Rodar e gerar áudio
+Em telas sensíveis ao toque aparecem botões de direção, acelerador, freio e
+freio de mão.
 
-1. Abra o projeto no **Godot 4.8 stable** e deixe a importação completar.
-2. Pressure **F5**. O splash entra na câmara com clique/toque.
-3. Para regenerar os sons, abra `tools/generate_sfx.gd` no Script Editor e execute o **EditorScript**. Ele grava PCM 16-bit mono a 22.050 Hz em `res://audio/`; volte ao editor para reimportar os 18 WAVs.
-4. Para estresse isoladamente, abra `test/stress.tscn` e use **Executar Cena**.
+## Rodar localmente
 
-Os runners podem ser executados com o binário Godot, por exemplo:
+Requer o **Godot 4.8 stable** com os templates de exportação 4.8 instalados.
 
 ```bash
-godot --headless --path . test/smoke_runner.tscn
-godot --headless --path . test/workflow_runner.tscn
-godot --headless --path . test/camera_runner.tscn
-godot --headless --path . test/configurator_runner.tscn
-godot --headless --path . test/replay_timeline_runner.tscn
-godot --headless --path . test/contracts_runner.tscn
-godot --headless --path . test/l10n_runner.tscn
-godot --headless --path . test/save_migration_runner.tscn
-godot --headless --path . test/determinism_runner.tscn
-godot --headless --path . test/perf_budget_runner.tscn
-python3 tools/validate.py
+# Abrir no editor e pressionar F5 (cena principal: scenes/main.tscn)
+godot --path .
+
+# Importar e rodar os testes headless
+godot --headless --path . --import
+godot --headless --path . test/car_runner.tscn
+godot --headless --path . test/car_model_runner.tscn
+godot --headless --path . test/car_styles_runner.tscn
+godot --headless --path . test/physics_runner.tscn
+godot --headless --path . test/world_runner.tscn
+godot --headless --path . test/infinite_world_runner.tscn
+godot --headless --path . test/infinite_probe_runner.tscn
+godot --headless --path . test/drive_runner.tscn
+godot --headless --path . test/props_runner.tscn
+godot --headless --path . test/audio_runner.tscn
+godot --headless --path . test/atmosphere_runner.tscn
+godot --headless --path . test/weather_runner.tscn
+godot --headless --path . test/region_runner.tscn
+godot --headless --path . test/traffic_runner.tscn
+godot --headless --path . test/damage_runner.tscn
+godot --headless --path . test/drift_runner.tscn
+godot --headless --path . test/bench_infinite_headless.tscn
+
+# Probes que precisam de janela real
+godot --path . --resolution 1280x720 test/perf_runner.tscn
+godot --path . --resolution 1280x720 test/bench_infinite_window.tscn
+godot --path . --resolution 1280x720 test/capture_runner.tscn -- --out=C:/tmp/shot_%d.png --car=hatch
+godot --path . --resolution 1280x720 test/atmosphere_capture_runner.tscn -- --out=C:/tmp/atm/ --mode=after
+
+python tools/validate.py
 ```
 
-Cada runner imprime `*_FAILURES=N` e retorna exit code 0 somente sem falhas. Os runners de save/preset usam arquivos `user://` isolated e não devem ser usados para apagar o save real.
+Cada runner imprime `*_FAILURES=N` e sai com código diferente de zero quando
+algo falha. Argumentos de linha de comando do jogo:
+`--weather=<clear|rain|snow>` (com `--weather-strength=0..1`, `--weather-snap`),
+`--region=<vale_sereno|alta_montanha|costa_dourada>` e
+`--car=<coupe|pickup|hatch|van>`.
 
-## 4. Controles
+## Export
 
-| Ação | Desktop / gamepad | Touch / mobile |
-| --- | --- | --- |
-| Entrar / desbloquear áudio | clique ou toque no splash | toque no splash |
-| Posicionar obstáculo | arraste no chão | arraste com o dedo |
-| Ângulo da rampa | right-drag vertical ou slider | slider |
-| Posição inicial | slider | slider |
-| Carregar e lançar | segure **ESPAÇO** ou botão; gamepad **A** | segure e solte o botão |
-| Câmera | **C** / gamepad **X** | botão de câmera |
-| Slow-mo | **V** / gamepad D-pad up | botão SLOW-MO |
-| Replay / play-pause | botão REPLAY / gamepad D-pad down | botão REPLAY |
-| Scrub e velocidade | sliders / timeline | sliders / timeline |
-| Frame-step | **.** / gamepad left shoulder | botão FRAME STEP |
-| Loop A/B | botões A, B e LOOP | botões grandes |
-| Override de ângulo do replay | slider YAW / botão OVERRIDE | slider e botão |
-| Câmeras | órbita, close, chase, hood, cockpit, wheel, side, top, free, photo | botões e gestos |
-| Relatório | **TAB** ou botão | botão REPORT |
-| Restart | **R** / gamepad **Y** | botão RESTART |
-| Pausa | **ESC/P** / gamepad **B/Start** | botão de pausa |
-| Mute | **M** ou botão no topo | botão no topo |
-| Zen / Diário | **Z** ou botões no topo | botões no topo |
-| Debug | **F3** | teclado conectado |
+```bash
+mkdir -p build
+godot --headless --path . --export-release "Web" build/index.html
+python tools/serve_web.py build 8123
+# abrir http://127.0.0.1:8123/index.html
 
-Os controles têm foco de teclado/gamepad e alvos de pelo menos 44 px. Nos campos de texto, os atalhos globais não interceptam a digitação.
+mkdir -p build/windows
+godot --headless --path . --export-release "Windows Desktop" build/windows/open_drive.exe
+```
 
-## 5. Configurador, replay e histórico
+O preset `Web` usa `variant/thread_support=false`, Compatibility/WebGL2 e
+`html/canvas_resize_policy=2`. O servidor local entrega `application/wasm` e
+não precisa de COOP/COEP. O preset `Windows Desktop` embute o pck e gera um
+executável único.
 
-- O cap é **8 obstáculos do jogador**; os obstáculos iniciais do layout não contam. A UI mostra `player_count/8`.
-- Snap de **0,5 m**, rotação de **15°**, duplicar/deletar, undo/redo, presets JSON e randomize seedado.
-- O km/h exibido e a potência de launch usam a mesma inverse, incluindo power do veículo e upgrades.
-- Replay grava eventos, trauma e velocidade do chassi em steps de **1/60 s**, com até **1800 frames**. Speed vai de **0,05× a 2,0×**.
-- O histórico mantém até cinco runs persistidos, thumbnails em memória e **três replays em memória**. Thumbnails/frames não são serializados no save v2.
-- Save v2 preserva dados v1; comparação, favorito e export de setup estão no painel de histórico.
+## Estrutura
 
-## 6. Conteúdo e performance
+```text
+scenes/
+  main.tscn                 # cena principal: World, Car, Damage, Traffic, CameraRig, FX, Weather, UI
+  car.tscn                  # RigidBody3D do carro + colisão + Model
+scripts/
+  main.gd                   # fluxo do jogo, inputs, menu inicial, pausa, câmera, luzes, áudio
+  drive/car.gd              # física raycast: suspensão, motor, pneus, derrapagem, estado de dano
+  drive/car_model.gd        # carro montado a partir dos GLBs do Kenney Car Kit, peças e rodas
+  drive/car_kit.gd          # carrega/cozinha as malhas do kit (CC0)
+  drive/damage.gd           # saúde, limiares de peças, destroços e penalidades progressivas
+  drive/drift_score.gd      # combo de deslize, multiplicador, total e recorde
+  traffic/traffic_system.gd # carros de IA seguindo a estrada infinita com espaçamento e frenagem
+  camera/chase_camera.gd    # perseguidora com mola, FOV por velocidade e anti-travessia
+  world/world.gd            # DriveWorld: stream de chunks, céu/luz/névoa, nuvens, clima, poças e reset
+  world/infinite/           # mundo infinito: estrada analítica, biomas, chunks e proxy de estrada
+  world/region.gd           # presets das três regiões (paletas, clima e atmosfera padrão)
+  world/atmosphere.gd       # perfis de atmosfera, transições, cor das nuvens e brilho de janelas
+  world/color_grade.gd      # CanvasLayer de color grading (atrás do HUD) + shader
+  world/props.gd            # cones, barris, caixas, feno, barreiras e poças
+  weather/weather_system.gd # chuva, neve, respingo, cobertura de neve e aderência
+  fx/drive_fx.gd            # poeira, fumaça, respingo e marcas de derrapagem
+  ui/hud.gd, ui/pause_menu.gd, ui/start_menu.gd
+  art/mesh_kit.gd           # caixas chanfradas procedurais com cache
+  art/mesh_merge.gd         # junta primitivas com cor por vértice
+  art/proc_tex.gd           # texturas procedurais 128 px e materiais compartilhados
+models/cars/kenney/         # Kenney Car Kit 3.1 (CC0) + License.txt
+autoload/
+  settings.gd               # preferências persistentes (áudio, câmera, região/clima/hora/carro, recorde de deslize)
+  l10n.gd                   # PT-BR / EN
+  audio_manager.gd          # loops (motor, vento, derrapagem, cascalho, ambiente, chuva, neve) e SFX
+  debug_overlay.gd          # F3
+audio/                      # 12 WAVs CC0/CC-BY
+docs/research/infinite-world.md  # blueprint medido do mundo infinito
+test/                       # 15 runners headless, probes de performance, bench e capturas
+tools/                      # generate_audio.py, validate.py, serve_web.py
+CREDITS.md, docs/ORIGINALITY.md
+```
 
-- Seis contratos sequenciais, dois cosméticos funcionais na garage, estatísticas Zen e desafio diário com seed derivado da data UTC.
-- Tutorial contextual dispensável para lab, run, replay e configurador; EN/PT-BR têm paridade de chaves.
-- Orçamentos: **70 corpos ativos**, pool de debris **36/24/14** por qualidade com cap de pool **60**, e meta de aproximadamente **150 draw calls** no chamber.
-- Auto-quality usa histerese sobre FPS, draw calls e corpos. F3 mostra FPS, corpos, draws, physics/process, phase, câmera, qualidade, partículas, trauma e frame time.
-- A cena de estresse permite medir deliberadamente acima do orçamento normal.
+## Decisões técnicas
 
-## 7. Export Web single-thread
+- **Mundo infinito em vez de mapa maior.** A estrada é `x(z)` — soma de três
+  senos com derivada analítica — e o relevo é avaliado por função; nada é
+  guardado em memória além dos chunks vivos. O blueprint medido em
+  `docs/research/infinite-world.md` (chunks de 64 m, `HeightMapShape3D`,
+  `FastNoiseLite`) foi adaptado para chunks de 96 m com grade 16×16, colisão
+  `HeightMapShape3D` e uma construção por frame: ~1,3 ms de mediana por chunk,
+  pior frame da troca de anel bem abaixo de 1 s, 25 chunks e ~343 draw calls
+  no pior caso em janela real. A malha do terreno usa o mesmo valor da função de
+  altura, então carro, props e árvores pisam onde a malha aparece.
+- **Regiões como biomas.** `biome_field.gd` decide o peso de cada bioma por
+  ruído de baixa frequência; os pesos interpolam paleta, altura e densidade de
+  vegetação, então a paisagem muda de verdade enquanto se dirige. A região do
+  menu apenas escolhe o `z` inicial onde aquele bioma aparece.
+- **Física própria em vez de `VehicleBody3D`.** Um spike comparou as duas
+  abordagens em bancada headless: o modelo com `RigidBody3D` + 4 raycasts de
+  suspensão entrega curva estável, deriva progressiva e aderência por
+  superfície; o `VehicleBody3D` dava ~2,17 g e pião de ~93° no freio de mão.
+  Na 0.3.0 a curva de pneu virou progressiva (sobe até o pico e cai 28% em vez
+  de cortar no limite), entrou barra estabilizadora nos dois eixos, círculo de
+  atrito suave, frenagem sem travar as rodas e normal de contato filtrada por
+  roda. Medido no `physics_runner`: 0–100 em 7,4 s; 80→0 em 25,5 m; 0,95 g a
+  60 km/h; freio de mão a 60 km/h fica em ~20° de deriva; 100 km/h reto em 4 s
+  com as 4 rodas no chão e zero contatos.
+- **Interpolação de física.** A física roda a 60 Hz e a renderização passa
+  disso; `physics/common/physics_interpolation` está ligado para o carro e a
+  câmera não tremerem ("flicks") em telas de 90–144 Hz. Teleportes usam
+  `reset_physics_interpolation()`.
+- **Clima em `CPUParticles3D`.** Chuva, neve, respingos e respingo de pneu
+  seguem o carro, `local_coords=false`, `fixed_fps=30` e sem sombra; a
+  cobertura de neve é uma malha própria. O clima recaptura a base visual quando
+  a atmosfera reescreve céu/sol/névoa, então **F4** e **F6** convivem.
+- **Dano simples e previsível.** Acima de 160 de impacto a pancada vira dano
+  (2–26 por golpe, com cooldown de 0,3 s e peso por tipo: cone 0,55, capotagem
+  0,80, trânsito/sólido 1,0); peças caem em 80/70/60/40/30/20; em saúde 0 o
+  carro fica com 45% da força, 80% de aderência, puxada de direção e teto de
+  58% da velocidade. As peças destacáveis reusam os lotes do corpo, então não
+  somam draw calls; destroços são `RigidBody3D` limitados a 4 e removidos após
+  14 s.
+- **Deslize sem punição.** `DriftScore` mede velocidade e ângulo de deriva das
+  rodas no chão, soma pontos por segundo com multiplicador crescente e só
+  guarda o total depois do fim do deslize; colisão só encurta a janela de
+  graça. O melhor total é salvo em `user://open_drive.cfg`.
+- **Trânsito barato.** Cada carro de IA é um `RigidBody3D` cinemático com uma
+  malha única colorida por vértice e rodas compartilhadas: ~8 draw calls por
+  carro. Eles seguem a estrada por distância z na faixa da direita, com alvo de
+  velocidade por distância (freiam atrás do jogador e entre si) e retomam
+  quando o caminho abre.
+- **Visual low-poly coerente.** Um material com cor por vértice é compartilhado
+  por vegetação, pedras e nuvens; o terreno usa cor por vértice vinda da paleta
+  do bioma e o asfalto/ombro usam texturas procedurais (`ProcTex`) em materiais
+  compartilhados, que o clima tinge.
+- **Atmosfera e pós-processamento.** `scripts/world/atmosphere.gd` concentra
+  cinco perfis nomeados (`morning`, `golden`, `overcast`, `dusk`, `night`) com
+  transição suave via `apply_profile(nome, instant)`/`cycle_profile()`; o mundo
+  usa o perfil padrão da região (dourada no Vale Sereno) e **F6** alterna para
+  teste. O Compatibility/WebGL2 do 4.8 entrega ACES, glow, ajustes de
+  cor/saturação, névoa de profundidade e sombras de dois splits.
+- **Assets de terceiros só com licença registrada.** Carros: Kenney Car Kit 3.1
+  (CC0). Áudio: gravações CC0, com `skid_loop` CC-BY 3.0. `CREDITS.md` guarda
+  origem e licença de cada arquivo; `docs/ORIGINALITY.md` registra a ressalva do
+  nome "OPEN DRIVE" (colide com a marca ASAM OpenDRIVE® — verifique
+  marca/domínio antes de publicação pública).
 
-**export web NÃO validado**
+## Limites reais de validação
 
-Para validar de fato:
+O export Web é exercitado em **Chrome headless (WebGL2/SwiftShader)** em
+1280×720 e 900×600: carrega sem exceções, inicia, dirige com teclado simulado,
+troca câmera, redimensiona, pausa, silencia e reinicia. Ainda **não** foram
+verificados: ouvir o áudio em aparelho real, controles touch em celular/tablet,
+FPS em GPU integrada de celular, Firefox e Safari. FPS no probe de janela fica
+em ~100 na máquina de desenvolvimento, mas o teste de navegador usa renderização
+por software e serve só para conferir comportamento, não desempenho.
 
-1. Instale os **export templates oficiais da mesma versão 4.8 stable**.
-2. Exporte o preset Web com `variant/thread_support=false`, Compatibility e `html/canvas_resize_policy=2` para `build/index.html`.
-3. Sirva com `python3 tools/serve_web.py build 8000` e teste em Chrome, Edge e Firefox reais.
-4. Verifique áudio/unlock/mute, touch, resize, FPS, draw calls e payload. Não ative threads nem use templates de terceiros.
+Ainda não existem construções, vilas ou marcos no mundo infinito (só estrada,
+terreno, vegetação, pedras, props e nuvens), então o brilho de janelas noturno
+segue pronto mas sem janelas para iluminar.
 
-Enquanto esses passos não forem executados, não afirmar export ou.browser válido. O servidor local define `application/wasm` e não exige COOP/COEP para o build single-threaded.
-
-## 8. Validação
-
-Consulte `VALIDATION.md` para o relatório verificado vs não verificado e `CHANGELOG.md` para as entradas por milestone. Os resultados históricos do baseline ficam em `AUDIT.md`; eles **não** são apresentados como execução fresh das edits atuais.
-
-O status atual é honesto:.static analyzer e verificações de arquivos são ferramentas de suporte, não substitutos de import, runners, render, áudio ou navegador.
+Detalhes e evidências ficam em `VALIDATION.md`.
