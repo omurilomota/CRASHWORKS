@@ -44,6 +44,7 @@ REQUIRED = [
     "models/cars/kenney/truck.glb",
     "models/cars/kenney/License.txt",
     "scripts/drive/damage.gd",
+    "scripts/drive/drift_score.gd",
     "scripts/traffic/traffic_system.gd",
     "scripts/world/props.gd",
     "scripts/world/infinite_field.gd",
@@ -81,6 +82,8 @@ REQUIRED = [
     "test/physics_runner.tscn",
     "test/damage_runner.gd",
     "test/damage_runner.tscn",
+    "test/drift_runner.gd",
+    "test/drift_runner.tscn",
     "test/perf_runner.gd",
     "test/bench_infinite_headless.gd",
     "test/bench_infinite_headless.tscn",
@@ -221,7 +224,7 @@ def main() -> int:
         ok(f"audio_registered:{name}", name in audio_manager)
 
     # Runners print a failures counter and use exit codes.
-    for runner in ["car_runner", "car_model_runner", "world_runner", "infinite_world_runner", "infinite_probe_runner", "drive_runner", "props_runner", "audio_runner", "atmosphere_runner", "weather_runner", "region_runner", "car_styles_runner", "traffic_runner", "physics_runner", "damage_runner", "perf_runner", "bench_infinite_headless", "bench_infinite_window"]:
+    for runner in ["car_runner", "car_model_runner", "world_runner", "infinite_world_runner", "infinite_probe_runner", "drive_runner", "props_runner", "audio_runner", "atmosphere_runner", "weather_runner", "region_runner", "car_styles_runner", "traffic_runner", "physics_runner", "damage_runner", "drift_runner", "perf_runner", "bench_infinite_headless", "bench_infinite_window"]:
         text = read(f"test/{runner}.gd")
         ok(f"runner:{runner}", "FAILURES=" in text and "quit(" in text)
 
@@ -237,6 +240,10 @@ def main() -> int:
     ok("infinite_biomes_change", all(f'"{biome}"' in read("scripts/world/infinite/biome_field.gd") for biome in ["vale_sereno", "alta_montanha", "costa_dourada"]) and "biome_at(" in read("scripts/world/infinite/biome_field.gd"))
     ok("infinite_cloud_layer", "CloudInstances" in world_text and "_place_clouds" in world_text)
     ok("cars_use_car_kit", "CarKit" in read("scripts/drive/car_model.gd"))
+    drift = read("scripts/drive/drift_score.gd")
+    ok("drift_scoring", "MIN_SLIP_DEG" in drift and "multiplier" in drift and "banked.emit(" in drift)
+    ok("drift_persisted", "best_drift" in read("autoload/settings.gd") and "set_best_drift" in drift)
+    ok("drift_hud_wired", "set_drift" in read("scripts/ui/hud.gd") and "drift.update_state(car, delta)" in read("scripts/main.gd"))
 
     # Atmosphere profiles: named looks and the smooth-apply entry point.
     atmosphere = read("scripts/world/atmosphere.gd")

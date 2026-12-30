@@ -22,6 +22,7 @@ static var _resume_weather: String = ""
 static var _resume_atmosphere: String = ""
 
 var traffic: DriveTraffic
+var drift: DriftScore
 var paused: bool = false
 var _in_puddle: bool = false
 var _brake_lights_on: bool = false
@@ -42,6 +43,10 @@ func _ready() -> void:
 	damage.health_changed.connect(_on_damage_changed)
 	damage.part_broken.connect(_on_part_broken)
 	damage.setup(car)
+	drift = DriftScore.new()
+	drift.name = "DriftScore"
+	add_child(drift)
+	drift.banked.connect(_on_drift_banked)
 	traffic = DriveTraffic.new()
 	traffic.name = "Traffic"
 	add_child(traffic)
@@ -143,8 +148,10 @@ func _process(delta: float) -> void:
 		car.grounded_count > 0,
 		delta
 	)
+	drift.update_state(car, delta)
 	hud.set_speed(car.speed_kmh())
 	hud.set_damage(damage.health)
+	hud.set_drift(drift.active, drift.pending, drift.multiplier)
 	_update_puddle_sound()
 
 
@@ -331,6 +338,8 @@ func _on_pause_restore() -> void:
 
 
 func reset_to_road() -> void:
+	if drift != null:
+		drift.bank_now()
 	var was_damaged: bool = damage.damage_ratio() > 0.0
 	var target: Transform3D = world.reset_transform(car.global_position)
 	car.reset_to(target)
@@ -343,6 +352,8 @@ func reset_to_road() -> void:
 
 
 func restart_at_start() -> void:
+	if drift != null:
+		drift.bank_now()
 	car.reset_to(world.spawn_transform())
 	damage.repair()
 	if traffic != null:
@@ -363,6 +374,8 @@ func _on_part_broken(part_id: String) -> void:
 
 
 func _on_car_collided(strength: float, world_position: Vector3, kind: String) -> void:
+	if drift != null:
+		drift.on_collision(strength)
 	if strength < 140.0:
 		return
 	damage.apply_hit(strength, world_position, kind)
@@ -374,3 +387,10 @@ func _on_car_collided(strength: float, world_position: Vector3, kind: String) ->
 		AudioManager.play_sfx(sound, -10.0 + amount * 12.0, _rng.randf_range(0.9, 1.18))
 	else:
 		AudioManager.play_sfx("thud", -8.0 + amount * 12.0, _rng.randf_range(0.88, 1.1))
+
+
+func _on_drift_banked(points: int, best: int, is_record: bool) -> void:
+	if is_record:
+		hud.show_toast(L10n.t("toast_drift_record") % best)
+	else:
+		hud.show_toast(L10n.t("toast_drift_banked") % points)

@@ -41,6 +41,8 @@ var _showing_touch: bool = false
 var _damage_label: Label
 var _damage_fill: ColorRect
 var _damage_value: float = -1.0
+var _drift_label: Label
+var _drift_key: String = ""
 
 
 func _ready() -> void:
@@ -48,6 +50,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_speed()
 	_build_damage()
+	_build_drift()
 	_build_buttons()
 	_build_toast()
 	_build_hint()
@@ -126,6 +129,15 @@ func _build_damage() -> void:
 	_place(_damage_fill, 0.0, 1.0, 0.0, 1.0, DAMAGE_BAR_LEFT, -108.0, DAMAGE_BAR_LEFT + DAMAGE_BAR_WIDTH, -101.0)
 	add_child(_damage_fill)
 	set_damage(100.0)
+
+
+func _build_drift() -> void:
+	_drift_label = _label("", 26, TEXT_PRIMARY)
+	_drift_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_drift_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_place(_drift_label, 0.5, 1.0, 0.5, 1.0, -220.0, -186.0, 220.0, -140.0)
+	_drift_label.visible = false
+	add_child(_drift_label)
 
 
 func _build_buttons() -> void:
@@ -307,6 +319,28 @@ func set_damage(health: float) -> void:
 
 func damage_text() -> String:
 	return _damage_label.text
+
+
+## Live drift readout: hidden while cruising, shows the running combo and
+## multiplier while sliding.
+func set_drift(is_active: bool, pending_points: float, multiplier: float) -> void:
+	if _drift_label == null:
+		return
+	if not is_active or pending_points < 1.0:
+		if _drift_label.visible:
+			_drift_label.visible = false
+			_drift_key = ""
+		return
+	var key: String = "%s %d x%.1f" % [L10n.t("hud_drift"), int(round(pending_points)), multiplier]
+	if key == _drift_key:
+		return
+	_drift_key = key
+	_drift_label.text = key
+	_drift_label.visible = true
+
+
+func drift_text() -> String:
+	return _drift_label.text if _drift_label != null and _drift_label.visible else ""
 
 
 func set_muted(muted: bool) -> void:

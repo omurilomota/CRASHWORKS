@@ -12,6 +12,7 @@ var region_id: String = "vale_sereno"
 var weather_preset: String = ""
 var atmosphere_profile: String = ""
 var car_style: String = "coupe"
+var best_drift: int = 0
 var _world_dirty: bool = false
 
 
@@ -30,6 +31,7 @@ func load_settings() -> void:
 	muted = bool(config.get_value("audio", "muted", muted))
 	volume = clampf(float(config.get_value("audio", "volume", volume)), 0.0, 1.0)
 	camera_index = int(config.get_value("game", "camera_index", camera_index))
+	best_drift = int(config.get_value("game", "best_drift", best_drift))
 	if not _is_headless():
 		region_id = str(config.get_value("world", "region_id", region_id))
 		weather_preset = str(config.get_value("world", "weather_preset", weather_preset))
@@ -43,12 +45,21 @@ func save_settings() -> void:
 	config.set_value("audio", "muted", muted)
 	config.set_value("audio", "volume", volume)
 	config.set_value("game", "camera_index", camera_index)
+	config.set_value("game", "best_drift", best_drift)
 	if _world_dirty or not _is_headless():
 		config.set_value("world", "region_id", region_id)
 		config.set_value("world", "weather_preset", weather_preset)
 		config.set_value("world", "atmosphere_profile", atmosphere_profile)
 		config.set_value("world", "car_style", car_style)
 	config.save(PATH)
+
+
+func set_best_drift(value: int) -> void:
+	if value <= best_drift:
+		return
+	best_drift = value
+	save_settings()
+	changed.emit()
 
 
 func set_muted(value: bool) -> void:

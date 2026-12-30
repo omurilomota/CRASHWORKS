@@ -112,9 +112,9 @@ func _build_clouds() -> void:
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = 4117
 	for i: int in range(CLOUD_COUNT):
-		_cloud_bases.append(Vector3(rng.randf() * CLOUD_TILE, 62.0 + rng.randf() * 22.0, rng.randf() * CLOUD_TILE))
+		_cloud_bases.append(Vector3(rng.randf() * CLOUD_TILE, 84.0 + rng.randf() * 26.0, rng.randf() * CLOUD_TILE))
 		_cloud_yaws.append(rng.randf() * TAU)
-		_cloud_scales.append(rng.randf_range(11.0, 24.0))
+		_cloud_scales.append(rng.randf_range(7.0, 15.0))
 	_place_clouds(Vector3.ZERO)
 
 
@@ -122,10 +122,11 @@ func _cloud_mesh() -> ArrayMesh:
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var puffs: Array = [
-		[Vector3(0.0, 0.0, 0.0), Vector3(7.0, 1.5, 4.6)],
-		[Vector3(4.4, -0.3, 1.2), Vector3(4.6, 1.1, 3.0)],
-		[Vector3(-4.2, -0.2, -1.0), Vector3(4.0, 1.0, 2.8)],
-		[Vector3(1.4, 0.7, -1.4), Vector3(3.4, 1.0, 2.6)],
+		[Vector3(0.0, 0.0, 0.0), Vector3(7.0, 1.1, 4.2)],
+		[Vector3(4.4, -0.2, 1.2), Vector3(4.2, 0.8, 2.8)],
+		[Vector3(-4.0, -0.2, -1.0), Vector3(3.8, 0.8, 2.6)],
+		[Vector3(1.2, 0.6, -1.2), Vector3(3.2, 0.8, 2.4)],
+		[Vector3(-1.6, 0.4, 2.2), Vector3(3.0, 0.7, 2.2)],
 	]
 	for puff: Array in puffs:
 		MeshMerge.box(st, puff[1] as Vector3, Transform3D(Basis.IDENTITY, puff[0] as Vector3), Color(1.0, 1.0, 1.0, 0.92))
