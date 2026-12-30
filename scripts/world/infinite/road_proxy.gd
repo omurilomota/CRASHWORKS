@@ -17,7 +17,7 @@ func setup(p_infinite: InfiniteWorld) -> void:
 
 func nearest(x: float, z: float) -> Dictionary:
 	var near: Dictionary = infinite.nearest_road(Vector3(x, 0.0, z))
-	near["half"] = InfiniteRoadField.ROAD_HALF
+	near["half"] = infinite.road.half_at(float(near["z"]))
 	return near
 
 

@@ -53,7 +53,11 @@ func _setup() -> void:
 	if map_id == "":
 		map_id = DriveMap.resolve(str(Settings.map_id))
 	map_profile = DriveMap.profile(map_id)
-	InfiniteRoadField.ROAD_HALF = float(map_profile["road_half"])
+	InfiniteRoadField.configure(
+		float(map_profile["road_half"]),
+		bool(map_profile.get("highway_always", false)),
+		bool(map_profile.get("highway_stretch", false))
+	)
 	road.base_height = Callable(self, "_base_height")
 	_palettes.clear()
 	for biome_id: String in InfiniteBiomeField.IDS:
@@ -141,11 +145,26 @@ func height_at(x: float, z: float) -> float:
 	return _height_with_weights(x, z, biome_field.weights(x, z))
 
 
+## Anchors the highway stretch a fixed distance after the spawn (no-op on the
+## highway map, which is highway from end to end).
+func set_highway_anchor(spawn_z: float) -> void:
+	InfiniteRoadField.anchor_highway(spawn_z)
+
+
+func highway_factor(z: float) -> float:
+	return road.highway_factor(z)
+
+
+func half_at(z: float) -> float:
+	return road.half_at(z)
+
+
 func surface_at(x: float, z: float, base_surface: String = "grass") -> String:
 	var lat: float = road.lateral(x, z)
-	if lat <= InfiniteRoadField.ROAD_HALF:
+	var half: float = road.half_at(z)
+	if lat <= half:
 		return str(map_profile.get("surface", "asphalt"))
-	if lat <= InfiniteRoadField.ROAD_HALF + InfiniteRoadField.SHOULDER + 0.35:
+	if lat <= half + InfiniteRoadField.SHOULDER + 0.35:
 		return "dirt"
 	return base_surface
 
@@ -206,8 +225,9 @@ func _height_with_weights(x: float, z: float, w: Vector3) -> float:
 	var ridge: float = absf(sin(x * 0.021 + 1.4) * cos(z * 0.019 - 0.6)) * 5.0 * w.y
 	var base: float = h * amp + ridge
 	var lat: float = road.lateral(x, z)
-	if lat < InfiniteRoadField.CARVE_END:
-		var blend: float = smoothstep(InfiniteRoadField.CARVE_END, InfiniteRoadField.CARVE_START, lat)
+	var carve_end: float = road.carve_end_at(z)
+	if lat < carve_end:
+		var blend: float = smoothstep(carve_end, road.carve_start_at(z), lat)
 		base = lerpf(base, road.road_y(z) - 0.16, blend)
 	return base
 

@@ -50,6 +50,7 @@ func build() -> void:
 	infinite.name = "Infinite"
 	add_child(infinite)
 	spawn_z = _pick_spawn_z(region_id)
+	infinite.set_highway_anchor(spawn_z)
 	terrain_material = infinite.terrain_material
 	network = InfiniteRoadProxy.new()
 	network.setup(infinite)
@@ -192,6 +193,10 @@ func reset_transform(position_value: Vector3) -> Transform3D:
 func _road_transform(point: Dictionary) -> Transform3D:
 	var tangent: Vector3 = point["tangent"] as Vector3
 	var pos: Vector3 = point["pos"] as Vector3
+	var wide: float = infinite.highway_factor(pos.z)
+	if wide > 0.0:
+		var right: Vector3 = point["right"] as Vector3
+		pos += right * (InfiniteRoadField.LANE_CENTER * wide)
 	var yaw: float = atan2(-tangent.x, -tangent.z)
 	return Transform3D(Basis(Vector3.UP, yaw), Vector3(pos.x, pos.y + SPAWN_LIFT, pos.z))
 

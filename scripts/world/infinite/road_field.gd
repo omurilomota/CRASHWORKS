@@ -2,13 +2,39 @@ class_name InfiniteRoadField
 extends RefCounted
 ## Analytic infinite road: a smooth curve x = road_x(z) along +Z built from
 ## seeded sines, with elevation following the world's base terrain.
+##
+## The cross-section can grow into a divided highway along +Z: beyond
+## `HIGHWAY_START_Z` the road widens smoothly over `HIGHWAY_RAMP` metres into
+## two lanes per direction, a paved shoulder and a concrete median barrier, and
+## stays like that for `HIGHWAY_LENGTH` metres. The 'highway' map uses
+## `HIGHWAY_ALWAYS` so it starts inside it.
 
-## Road half-width; the map sets it before the world builds any chunk.
+## Road half-width of the map's base road; the map sets it before the world
+## builds any chunk.
 static var ROAD_HALF: float = 3.6
 const SHOULDER: float = 1.6
 const CARVE_START: float = 5.4
 const CARVE_END: float = 15.0
 const NOMINAL_HALF: float = 3.6
+
+## Divided-highway cross-section: concrete median, two 3.3 m lanes each way
+## and a paved shoulder (acostamento).
+const LANE_WIDTH: float = 3.3
+const MEDIAN_HALF: float = 0.65
+const HW_SHOULDER: float = 2.2
+const LANE_OUTER: float = MEDIAN_HALF + 2.0 * LANE_WIDTH
+const LANE_DIVIDER: float = MEDIAN_HALF + LANE_WIDTH
+const HIGHWAY_HALF: float = LANE_OUTER + HW_SHOULDER
+const LANE_CENTER: float = MEDIAN_HALF + LANE_WIDTH * 0.5
+
+## Highway stretch on the open map: starts `HIGHWAY_OFFSET` metres after spawn.
+const HIGHWAY_RAMP: float = 240.0
+const HIGHWAY_LENGTH: float = 9500.0
+const HIGHWAY_OFFSET: float = 2000.0
+static var HIGHWAY_ALWAYS: bool = false
+static var HIGHWAY_ENABLED: bool = true
+static var HIGHWAY_START_Z: float = HIGHWAY_OFFSET
+static var HIGHWAY_END_Z: float = HIGHWAY_OFFSET + HIGHWAY_LENGTH
 
 const AMP_A: float = 12.0
 const AMP_B: float = 8.0
@@ -21,6 +47,51 @@ const PHASE_B: float = 2.1
 const PHASE_C: float = 4.3
 
 var base_height: Callable = Callable()
+
+
+## Applies a map profile's road width and highway behaviour to the statics.
+static func configure(road_half: float, always_highway: bool, stretch: bool) -> void:
+	ROAD_HALF = road_half
+	HIGHWAY_ALWAYS = always_highway
+	HIGHWAY_ENABLED = stretch and not always_highway
+	HIGHWAY_START_Z = HIGHWAY_OFFSET
+	HIGHWAY_END_Z = HIGHWAY_OFFSET + HIGHWAY_LENGTH
+
+
+## Anchors the highway stretch so it opens `HIGHWAY_OFFSET` metres after spawn.
+static func anchor_highway(spawn_z: float) -> void:
+	if HIGHWAY_ALWAYS or not HIGHWAY_ENABLED:
+		return
+	HIGHWAY_START_Z = spawn_z + HIGHWAY_OFFSET
+	HIGHWAY_END_Z = HIGHWAY_START_Z + HIGHWAY_LENGTH
+
+
+static func highway_max_half() -> float:
+	return HIGHWAY_HALF if (HIGHWAY_ALWAYS or HIGHWAY_ENABLED) else ROAD_HALF
+
+
+## 0 on the normal road, 1 on the full highway, smooth over the ramp.
+func highway_factor(z: float) -> float:
+	if HIGHWAY_ALWAYS:
+		return 1.0
+	if not HIGHWAY_ENABLED:
+		return 0.0
+	var rise: float = smoothstep(HIGHWAY_START_Z, HIGHWAY_START_Z + HIGHWAY_RAMP, z)
+	var fall: float = 1.0 - smoothstep(HIGHWAY_END_Z, HIGHWAY_END_Z + HIGHWAY_RAMP, z)
+	return rise * fall
+
+
+## Paved road half-width at road distance z (widens into the highway).
+func half_at(z: float) -> float:
+	return lerpf(ROAD_HALF, HIGHWAY_HALF, highway_factor(z))
+
+
+func carve_start_at(z: float) -> float:
+	return half_at(z) + 1.8
+
+
+func carve_end_at(z: float) -> float:
+	return carve_start_at(z) + 9.6
 
 
 func road_x(z: float) -> float:
@@ -75,10 +146,10 @@ func nearest_road(pos: Vector3) -> Dictionary:
 	var tangent: Vector3 = Vector3(slope, 0.0, 1.0).normalized()
 	var right: Vector3 = Vector3(tangent.z, 0.0, -tangent.x)
 	return {
-		"valid": dist < CARVE_END + 60.0,
+		"valid": dist < carve_end_at(zc) + 60.0,
 		"dist": dist,
 		"y": py,
-		"half": NOMINAL_HALF,
+		"half": half_at(zc),
 		"z": zc,
 		"pos": Vector3(px, py, zc),
 		"tangent": tangent,

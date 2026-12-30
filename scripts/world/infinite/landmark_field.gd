@@ -13,6 +13,22 @@ const SERVICE_SPACING: float = 1650.0
 const SERVICE_RADIUS: float = 15.0
 const WINDOW_COLOR: Color = Color(0.72, 0.82, 0.9, 0.45)
 
+## Highway furniture spacing (metres from the start of the stretch).
+const HW_FOOTBRIDGE_FIRST: float = 320.0
+const HW_FOOTBRIDGE_SPACING: float = 1180.0
+const HW_OVERPASS_FIRST: float = 820.0
+const HW_OVERPASS_SPACING: float = 2360.0
+const HW_SIGNAL_FIRST: float = 150.0
+const HW_SIGNAL_SPACING: float = 1730.0
+const HW_POLICE_FIRST: float = 520.0
+const HW_POLICE_SPACING: float = 2630.0
+const HW_CONCRETE: Color = Color(0.74, 0.73, 0.70)
+const HW_STEEL: Color = Color(0.55, 0.59, 0.63)
+const HW_ASPHALT: Color = Color(0.38, 0.40, 0.43)
+const HW_WHITE: Color = Color(0.95, 0.95, 0.92)
+const HW_GREEN: Color = Color(0.10, 0.42, 0.24)
+const HW_BLUE: Color = Color(0.13, 0.30, 0.62)
+
 var road: InfiniteRoadField = InfiniteRoadField.new()
 var biomes: InfiniteBiomeField = InfiniteBiomeField.new()
 var _body_tris: int = 0
@@ -58,7 +74,7 @@ func service_point(index: int) -> Dictionary:
 	var right: Vector3 = point["right"] as Vector3
 	var tangent: Vector3 = point["tangent"] as Vector3
 	var side: float = service_side(index)
-	var center: Vector3 = pos + right * side * (InfiniteRoadField.ROAD_HALF + 11.0) + tangent * 2.0
+	var center: Vector3 = pos + right * side * (road.half_at(z) + 11.0) + tangent * 2.0
 	return {"pos": center, "road_pos": pos, "right": right, "tangent": tangent, "side": side, "z": z}
 
 
@@ -71,6 +87,8 @@ func build_chunk(root: Node3D, chunk_min: Vector2, chunk_size: float, height_fn:
 		var z: float = site_z(index)
 		if z < chunk_min.y - 20.0 or z > chunk_min.y + chunk_size + 20.0:
 			continue
+		if road.highway_factor(z) > 0.02:
+			continue
 		_build_site(root, index, z, chunk_min.x, chunk_min.x + chunk_size, chunk_min.y, chunk_min.y + chunk_size, height_fn, landmark_material, boxes)
 	var first_service: int = int(floor((center_z - SERVICE_RADIUS) / SERVICE_SPACING)) - 1
 	var last_service: int = int(ceil((center_z + SERVICE_RADIUS) / SERVICE_SPACING)) + 1
@@ -79,6 +97,7 @@ func build_chunk(root: Node3D, chunk_min: Vector2, chunk_size: float, height_fn:
 		if z2 < chunk_min.y - 20.0 or z2 > chunk_min.y + chunk_size + 20.0:
 			continue
 		_build_service(root, index, chunk_min.x, chunk_min.x + chunk_size, chunk_min.y, chunk_min.y + chunk_size, height_fn, landmark_material, boxes)
+	_build_highway(root, chunk_min.x, chunk_min.y, chunk_size, height_fn, landmark_material, boxes)
 	return boxes
 
 
@@ -169,6 +188,245 @@ func _build_service(root: Node3D, index: int, x_min: float, x_max: float, z_min:
 			node.material_override = landmark_material
 		root.add_child(node)
 	boxes.append(AABB(back - Vector3(4.2, 0.2, 0.3), Vector3(8.4, 4.2, 0.6)))
+
+
+## Highway furniture -------------------------------------------------------
+
+func _hw_frame(z: float) -> Dictionary:
+	var point: Dictionary = road.road_point(z)
+	var pos: Vector3 = point["pos"] as Vector3
+	var tangent: Vector3 = point["tangent"] as Vector3
+	var right: Vector3 = point["right"] as Vector3
+	return {"pos": pos, "right": right, "tangent": tangent, "yaw": atan2(tangent.x, tangent.z), "half": road.half_at(z)}
+
+
+func _hw_on(z: float) -> bool:
+	return road.highway_factor(z) >= 0.999
+
+
+func _hw_lattice(first: float, spacing: float, z_min: float, z_max: float, origin: float) -> Array[float]:
+	var out: Array[float] = []
+	var k0: int = int(floor((z_min - 20.0 - (origin + first)) / spacing))
+	var k1: int = int(ceil((z_max + 20.0 - (origin + first)) / spacing))
+	for k: int in range(k0, k1 + 1):
+		var z: float = origin + first + float(k) * spacing
+		if z >= z_min - 20.0 and z <= z_max + 20.0:
+			out.append(z)
+	return out
+
+
+func _hw_owns_x(z: float, x_min: float, x_max: float) -> bool:
+	var rx: float = road.road_x(z)
+	return rx >= x_min and rx < x_max
+
+
+func _hw_box(st: SurfaceTool, base: Vector3, right: Vector3, tangent: Vector3, lx: float, ly: float, lz: float, sx: float, sy: float, sz: float, color: Color, yaw: float) -> void:
+	_box(st, base + right * lx + tangent * lz + Vector3(0.0, ly, 0.0), Vector3(sx, sy, sz), yaw, color)
+
+
+func _hw_label(root: Node3D, at: Vector3, right: Vector3, tangent: Vector3, text: String, height: float, color: Color) -> void:
+	var label: Label3D = Label3D.new()
+	label.name = "HwSign"
+	label.text = text
+	label.font_size = 96
+	label.pixel_size = height / 96.0
+	label.modulate = color
+	label.outline_size = 10
+	label.outline_modulate = Color(0.02, 0.10, 0.04, 0.9)
+	label.shaded = false
+	label.transform = Transform3D(Basis(-right, Vector3.UP, -tangent), at)
+	root.add_child(label)
+
+
+func _build_highway(root: Node3D, x_min: float, z_min: float, size: float, height_fn: Callable, landmark_material: Material, boxes: Array[AABB]) -> void:
+	if not (InfiniteRoadField.HIGHWAY_ALWAYS or InfiniteRoadField.HIGHWAY_ENABLED):
+		return
+	var z_max: float = z_min + size
+	var x_max: float = x_min + size
+	var origin: float = 0.0 if InfiniteRoadField.HIGHWAY_ALWAYS else InfiniteRoadField.HIGHWAY_START_Z
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_body_tris = 0
+	if not InfiniteRoadField.HIGHWAY_ALWAYS:
+		var start_z: float = InfiniteRoadField.HIGHWAY_START_Z
+		var end_z: float = InfiniteRoadField.HIGHWAY_END_Z
+		var signs: Array = [
+			[start_z - 420.0, "RODOVIA 500 m", false],
+			[start_z - 70.0, "RODOVIA", false],
+			[start_z + InfiniteRoadField.HIGHWAY_RAMP + 40.0, "RODOVIA", true],
+			[end_z - 430.0, "FIM DA RODOVIA", false],
+		]
+		for entry: Array in signs:
+			var sz: float = float(entry[0])
+			if sz < z_min or sz >= z_max:
+				continue
+			if not _hw_owns_x(sz, x_min, x_max):
+				continue
+			_build_road_sign(root, st, sz, str(entry[1]), bool(entry[2]), height_fn, boxes)
+	for z: float in _hw_lattice(1340.0, 3100.0, z_min, z_max, origin):
+		if _hw_on(z) and _hw_owns_x(z, x_min, x_max) and z >= z_min and z < z_max:
+			_build_road_sign(root, st, z, "RODOVIA", true, height_fn, boxes)
+	for z: float in _hw_lattice(HW_FOOTBRIDGE_FIRST, HW_FOOTBRIDGE_SPACING, z_min, z_max, origin):
+		if _hw_on(z) and _hw_owns_x(z, x_min, x_max) and z >= z_min and z < z_max:
+			_build_footbridge(st, z, height_fn, boxes)
+	for z: float in _hw_lattice(HW_OVERPASS_FIRST, HW_OVERPASS_SPACING, z_min, z_max, origin):
+		if _hw_on(z) and _hw_owns_x(z, x_min, x_max) and z >= z_min and z < z_max:
+			_build_overpass(st, z, height_fn, boxes)
+	for z: float in _hw_lattice(HW_SIGNAL_FIRST, HW_SIGNAL_SPACING, z_min, z_max, origin):
+		if _hw_on(z) and _hw_owns_x(z, x_min, x_max) and z >= z_min and z < z_max:
+			_build_signal(st, z, height_fn, boxes)
+	for z: float in _hw_lattice(HW_POLICE_FIRST, HW_POLICE_SPACING, z_min, z_max, origin):
+		if _hw_on(z) and _hw_owns_x(z, x_min, x_max) and z >= z_min and z < z_max:
+			_build_police_post(root, st, z, height_fn, boxes)
+	if _body_tris > 0:
+		var node: MeshInstance3D = MeshInstance3D.new()
+		node.name = "HighwayProps"
+		node.mesh = st.commit()
+		if landmark_material != null:
+			node.material_override = landmark_material
+		root.add_child(node)
+
+
+func _build_road_sign(root: Node3D, st: SurfaceTool, z: float, text: String, gantry: bool, height_fn: Callable, boxes: Array[AABB]) -> void:
+	var frame: Dictionary = _hw_frame(z)
+	var pos: Vector3 = frame["pos"] as Vector3
+	var right: Vector3 = frame["right"] as Vector3
+	var tangent: Vector3 = frame["tangent"] as Vector3
+	var yaw: float = float(frame["yaw"])
+	var half: float = float(frame["half"])
+	if gantry:
+		var base: Vector3 = Vector3(pos.x, float(height_fn.call(pos.x, pos.z)), pos.z)
+		var span: float = half + 2.7
+		for side: float in [-1.0, 1.0]:
+			_hw_box(st, base, right, tangent, side * span, 3.5, 0.0, 0.34, 7.2, 0.34, HW_STEEL, yaw)
+			boxes.append(AABB(base + right * (side * span) - Vector3(0.3, 0.0, 0.3), Vector3(0.6, 2.4, 0.6)))
+		_hw_box(st, base, right, tangent, 0.0, 7.05, 0.0, span * 2.0 + 0.4, 0.34, 0.44, HW_STEEL, yaw)
+		for side: float in [-1.0, 1.0]:
+			var lx: float = side * (InfiniteRoadField.MEDIAN_HALF + InfiniteRoadField.LANE_WIDTH)
+			_hw_box(st, base, right, tangent, lx, 6.1, 0.05, 5.6, 1.62, 0.10, HW_WHITE, yaw)
+			_hw_box(st, base, right, tangent, lx, 6.1, -0.02, 5.3, 1.34, 0.10, HW_GREEN, yaw)
+			_hw_label(root, base + right * lx + Vector3(0.0, 6.1, 0.0) - tangent * 0.10, right, tangent, text, 0.72, HW_WHITE)
+		return
+	var spot: Vector3 = pos + right * (half + 3.2)
+	var base2: Vector3 = Vector3(spot.x, float(height_fn.call(spot.x, spot.z)), spot.z)
+	for side2: float in [-1.75, 1.75]:
+		_hw_box(st, base2, right, tangent, side2, 1.55, 0.0, 0.14, 3.1, 0.14, HW_STEEL, yaw)
+	_hw_box(st, base2, right, tangent, 0.0, 3.30, 0.05, 5.0, 1.66, 0.10, HW_WHITE, yaw)
+	_hw_box(st, base2, right, tangent, 0.0, 3.30, -0.02, 4.7, 1.36, 0.10, HW_GREEN, yaw)
+	_hw_label(root, base2 + Vector3(0.0, 3.30, 0.0) - tangent * 0.10, right, tangent, text, 0.62, HW_WHITE)
+	boxes.append(AABB(base2 - Vector3(0.4, 0.0, 0.4), Vector3(0.8, 2.4, 0.8)))
+
+
+func _build_footbridge(st: SurfaceTool, z: float, height_fn: Callable, boxes: Array[AABB]) -> void:
+	var frame: Dictionary = _hw_frame(z)
+	var pos: Vector3 = frame["pos"] as Vector3
+	var right: Vector3 = frame["right"] as Vector3
+	var tangent: Vector3 = frame["tangent"] as Vector3
+	var yaw: float = float(frame["yaw"])
+	var half: float = float(frame["half"])
+	var base: Vector3 = Vector3(pos.x, float(height_fn.call(pos.x, pos.z)), pos.z)
+	var deck_y: float = 5.7
+	var off: float = half + 4.4
+	var span: float = off * 2.0 + 1.2
+	var rail: Color = Color(0.30, 0.50, 0.68)
+	_hw_box(st, base, right, tangent, 0.0, deck_y, 0.0, span, 0.30, 2.5, HW_CONCRETE, yaw)
+	_hw_box(st, base, right, tangent, 0.0, deck_y + 0.16, 0.0, span - 0.3, 0.05, 2.2, Color(0.47, 0.49, 0.52), yaw)
+	for edge: float in [-1.2, 1.2]:
+		_hw_box(st, base, right, tangent, 0.0, deck_y + 0.72, edge, span, 0.92, 0.10, rail, yaw)
+	for side: float in [-1.0, 1.0]:
+		_hw_box(st, base, right, tangent, side * off, 2.85, 0.0, 0.62, 5.7, 0.62, HW_CONCRETE, yaw)
+		var ramp_center: Vector3 = base + right * (side * off) + tangent * 4.5 + Vector3(0.0, 2.85, 0.0)
+		_box_rot(st, ramp_center, Vector3(1.7, 0.26, 8.6), yaw, 0.58, HW_CONCRETE.darkened(0.08))
+		for rail_x: float in [-0.86, 0.86]:
+			_box_rot(st, ramp_center + right * rail_x + Vector3(0.0, 0.72, 0.0), Vector3(0.08, 0.10, 8.6), yaw, 0.58, rail)
+		var tpos: Vector3 = base + right * (side * off)
+		boxes.append(AABB(tpos - Vector3(0.45, 0.0, 0.45), Vector3(0.9, 5.6, 0.9)))
+
+
+func _build_overpass(st: SurfaceTool, z: float, height_fn: Callable, boxes: Array[AABB]) -> void:
+	var frame: Dictionary = _hw_frame(z)
+	var pos: Vector3 = frame["pos"] as Vector3
+	var right: Vector3 = frame["right"] as Vector3
+	var tangent: Vector3 = frame["tangent"] as Vector3
+	var yaw: float = float(frame["yaw"])
+	var half: float = float(frame["half"])
+	var base: Vector3 = Vector3(pos.x, float(height_fn.call(pos.x, pos.z)), pos.z)
+	var deck_y: float = 6.3
+	var width: float = 9.0
+	var reach: float = half + 9.0
+	_hw_box(st, base, right, tangent, 0.0, deck_y, 0.0, reach * 2.0, 0.72, width, HW_CONCRETE, yaw)
+	_hw_box(st, base, right, tangent, 0.0, deck_y + 0.42, 0.0, reach * 2.0 - 0.6, 0.06, width - 0.7, HW_ASPHALT, yaw)
+	for edge: float in [-1.0, 1.0]:
+		_hw_box(st, base, right, tangent, 0.0, deck_y + 0.88, edge * (width * 0.5 - 0.16), reach * 2.0, 0.88, 0.32, HW_CONCRETE.lightened(0.06), yaw)
+	for side: float in [-1.0, 1.0]:
+		var col_x: float = side * (half + 2.7)
+		_hw_box(st, base, right, tangent, col_x, deck_y * 0.5, 0.0, 1.0, deck_y, 1.0, HW_CONCRETE.darkened(0.1), yaw)
+		boxes.append(AABB(base + right * col_x - Vector3(0.55, 0.0, 0.55), Vector3(1.1, deck_y, 1.1)))
+		var ramp_len: float = 15.0
+		var slope: float = atan2(deck_y, ramp_len)
+		var ramp_c: Vector3 = base + right * (side * (reach + ramp_len * 0.5 - 0.6)) + Vector3(0.0, deck_y * 0.5, 0.0)
+		var rbasis: Basis = Basis(Vector3.UP, yaw) * Basis(Vector3(0.0, 0.0, 1.0), -side * slope)
+		_box_basis(st, ramp_c, Vector3(ramp_len, 0.5, width - 0.8), rbasis, HW_CONCRETE.darkened(0.12))
+
+
+func _build_signal(st: SurfaceTool, z: float, height_fn: Callable, boxes: Array[AABB]) -> void:
+	var frame: Dictionary = _hw_frame(z)
+	var pos: Vector3 = frame["pos"] as Vector3
+	var right: Vector3 = frame["right"] as Vector3
+	var tangent: Vector3 = frame["tangent"] as Vector3
+	var yaw: float = float(frame["yaw"])
+	var half: float = float(frame["half"])
+	var spot: Vector3 = pos + right * (half + 2.2)
+	var base: Vector3 = Vector3(spot.x, float(height_fn.call(spot.x, spot.z)), spot.z)
+	_hw_box(st, base, right, tangent, 0.0, 2.25, 0.0, 0.22, 4.5, 0.22, HW_STEEL, yaw)
+	_hw_box(st, base, right, tangent, -1.65, 4.38, 0.0, 3.4, 0.16, 0.16, HW_STEEL, yaw)
+	var head_x: float = -2.55
+	_hw_box(st, base, right, tangent, head_x, 3.66, 0.0, 0.36, 1.10, 0.30, Color(0.09, 0.10, 0.11), yaw)
+	var lens: Array[Color] = [Color(0.95, 0.20, 0.15), Color(0.98, 0.72, 0.16), Color(0.25, 0.90, 0.36)]
+	for k: int in range(3):
+		_hw_box(st, base, right, tangent, head_x, 3.66 + 0.34 - float(k) * 0.34, -0.17, 0.22, 0.22, 0.05, lens[k], yaw)
+	boxes.append(AABB(base - Vector3(0.25, 0.0, 0.25), Vector3(0.5, 2.4, 0.5)))
+
+
+func _build_police_post(root: Node3D, st: SurfaceTool, z: float, height_fn: Callable, boxes: Array[AABB]) -> void:
+	var frame: Dictionary = _hw_frame(z)
+	var pos: Vector3 = frame["pos"] as Vector3
+	var right: Vector3 = frame["right"] as Vector3
+	var tangent: Vector3 = frame["tangent"] as Vector3
+	var yaw: float = float(frame["yaw"])
+	var half: float = float(frame["half"])
+	var base: Vector3 = Vector3(pos.x, float(height_fn.call(pos.x, pos.z)), pos.z)
+	var pad_x: float = half + 2.6
+	_hw_box(st, base, right, tangent, pad_x, 0.06, 0.0, 5.2, 0.15, 16.0, HW_ASPHALT, yaw)
+	_hw_box(st, base, right, tangent, pad_x, 0.14, 0.0, 4.6, 0.04, 15.4, Color(0.45, 0.47, 0.50), yaw)
+	var booth_x: float = half + 8.3
+	var booth_spot: Vector3 = pos + right * booth_x
+	var booth_base: Vector3 = Vector3(booth_spot.x, float(height_fn.call(booth_spot.x, booth_spot.z)), booth_spot.z)
+	_hw_box(st, booth_base, right, tangent, 0.0, 1.40, 0.0, 3.4, 2.8, 3.8, Color(0.93, 0.93, 0.90), yaw)
+	_hw_box(st, booth_base, right, tangent, 0.0, 1.72, 0.0, 3.48, 0.55, 3.88, HW_BLUE, yaw)
+	_hw_box(st, booth_base, right, tangent, 0.0, 2.90, 0.0, 3.9, 0.22, 4.3, Color(0.80, 0.80, 0.78), yaw)
+	_hw_box(st, booth_base, right, tangent, 0.0, 1.72, -1.93, 2.1, 1.05, 0.06, WINDOW_COLOR, yaw)
+	_hw_box(st, booth_base, right, tangent, 1.2, 1.10, -1.94, 0.80, 2.0, 0.06, HW_BLUE.darkened(0.15), yaw)
+	_hw_box(st, booth_base, right, tangent, 0.0, 3.55, 0.0, 3.2, 0.82, 0.14, HW_BLUE, yaw)
+	_hw_label(root, booth_base + Vector3(0.0, 3.55, 0.0) - tangent * 0.09, right, tangent, "POLÍCIA", 0.46, HW_WHITE)
+	boxes.append(AABB(booth_base - Vector3(1.8, 0.0, 1.8), Vector3(3.6, 2.8, 3.6)))
+	var car_x: float = half + 2.5
+	var car_y: float = 0.10
+	_hw_box(st, base, right, tangent, car_x, car_y + 0.66, 0.0, 1.85, 0.62, 4.3, HW_WHITE, yaw)
+	_hw_box(st, base, right, tangent, car_x, car_y + 1.18, -0.25, 1.62, 0.52, 2.0, HW_WHITE, yaw)
+	_hw_box(st, base, right, tangent, car_x, car_y + 1.21, 0.77, 1.46, 0.38, 0.06, Color(0.10, 0.13, 0.18), yaw)
+	_hw_box(st, base, right, tangent, car_x, car_y + 1.21, -1.27, 1.46, 0.36, 0.06, Color(0.10, 0.13, 0.18), yaw)
+	for side: float in [-1.0, 1.0]:
+		_hw_box(st, base, right, tangent, car_x + side * 0.82, car_y + 1.20, -0.25, 0.05, 0.34, 1.25, Color(0.10, 0.13, 0.18), yaw)
+		_hw_box(st, base, right, tangent, car_x + side * 0.935, car_y + 0.78, 0.0, 0.04, 0.30, 3.4, HW_BLUE, yaw)
+		for wz: float in [-1.32, 1.32]:
+			_hw_box(st, base, right, tangent, car_x + side * 0.86, car_y + 0.32, wz, 0.24, 0.62, 0.62, Color(0.10, 0.11, 0.13), yaw)
+		_hw_box(st, base, right, tangent, car_x + side * 0.58, car_y + 0.76, 2.16, 0.30, 0.12, 0.05, Color(1.0, 0.95, 0.72), yaw)
+		_hw_box(st, base, right, tangent, car_x + side * 0.58, car_y + 0.82, -2.16, 0.30, 0.12, 0.05, Color(0.90, 0.16, 0.14), yaw)
+	_hw_box(st, base, right, tangent, car_x, car_y + 1.50, -0.15, 1.12, 0.09, 0.30, Color(0.14, 0.15, 0.17), yaw)
+	_hw_box(st, base, right, tangent, car_x - 0.30, car_y + 1.58, -0.15, 0.44, 0.15, 0.28, Color(0.95, 0.20, 0.16), yaw)
+	_hw_box(st, base, right, tangent, car_x + 0.30, car_y + 1.58, -0.15, 0.44, 0.15, 0.28, Color(0.16, 0.36, 0.95), yaw)
+	boxes.append(AABB(base + right * car_x - Vector3(1.0, 0.0, 2.3), Vector3(2.0, 1.5, 4.6)))
 
 
 func _palette(biome: String) -> Dictionary:
