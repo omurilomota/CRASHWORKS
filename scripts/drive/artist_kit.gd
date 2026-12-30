@@ -20,7 +20,7 @@ const MODELS: Dictionary = {
 	"coupe": {
 		"file": "challenger.glb",
 		"yaw": PI,
-		"wheels": [["Wheel_001"], ["Wheel_002"], ["Wheel_003"], ["Wheel_004"]],
+		"wheels": [["Wheel_001"], ["Wheel_004"], ["Wheel_002"], ["Wheel_003"]],
 		"skip": ["Plane_001"],
 		"materials": {
 			"Body": "paint",
@@ -62,7 +62,7 @@ const MODELS: Dictionary = {
 	"hatch": {
 		"file": "hatch.glb",
 		"yaw": PI,
-		"wheels": [["Rim1", "Rubber"], ["Rim1_001", "Rubber_010"], ["Rim1_002", "Rubber_011"], ["Rim1_003", "Rubber_012"]],
+		"wheels": [["Rim1", "Rubber"], ["Rim1_003", "Rubber_012"], ["Rim1_001", "Rubber_010"], ["Rim1_002", "Rubber_011"]],
 		"skip": ["Mirror001", "Mirror002"],
 		"materials": {
 			"Mat_M3Body": "paint",
