@@ -17,8 +17,10 @@ var snow_level: float = 0.0
 
 var road: InfiniteRoadField = InfiniteRoadField.new()
 var biome_field: InfiniteBiomeField = InfiniteBiomeField.new()
+var landmarks: InfiniteLandmarkField = InfiniteLandmarkField.new()
 
 var terrain_material: ShaderMaterial
+var landmark_material: ShaderMaterial
 var asphalt_material: StandardMaterial3D
 var dirt_material: StandardMaterial3D
 var line_material: StandardMaterial3D
@@ -78,6 +80,21 @@ func _setup() -> void:
 	scenery_material.roughness = 0.9
 	scenery_material.metallic = 0.0
 	scenery_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	landmark_material = ShaderMaterial.new()
+	landmark_material.shader = Shader.new()
+	landmark_material.shader.code = """
+shader_type spatial;
+render_mode cull_disabled;
+uniform vec3 glow_color : source_color = vec3(1.0, 0.82, 0.52);
+uniform float glow_energy = 0.0;
+void fragment() {
+	bool pane = COLOR.a < 0.9;
+	ALBEDO = pane ? vec3(0.33, 0.43, 0.52) : COLOR.rgb;
+	ROUGHNESS = pane ? 0.2 : 0.9;
+	METALLIC = pane ? 0.2 : 0.0;
+	EMISSION = pane ? glow_color * glow_energy : vec3(0.0);
+}
+"""
 	_root = Node3D.new()
 	_root.name = "Chunks"
 	add_child(_root)

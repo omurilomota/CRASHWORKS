@@ -36,6 +36,7 @@ REQUIRED = [
     "scripts/world/infinite/biome_field.gd",
     "scripts/world/infinite/chunk_builder.gd",
     "scripts/world/infinite/road_proxy.gd",
+    "scripts/world/infinite/landmark_field.gd",
     "scripts/world/infinite/terrain_snow.gdshader",
     "scripts/world/region.gd",
     "scripts/drive/car_kit.gd",
@@ -86,6 +87,10 @@ REQUIRED = [
     "test/damage_runner.tscn",
     "test/drift_runner.gd",
     "test/drift_runner.tscn",
+    "test/landmark_runner.gd",
+    "test/landmark_runner.tscn",
+    "test/boost_runner.gd",
+    "test/boost_runner.tscn",
     "test/perf_runner.gd",
     "test/bench_infinite_headless.gd",
     "test/bench_infinite_headless.tscn",
@@ -226,7 +231,7 @@ def main() -> int:
         ok(f"audio_registered:{name}", name in audio_manager)
 
     # Runners print a failures counter and use exit codes.
-    for runner in ["car_runner", "car_model_runner", "world_runner", "infinite_world_runner", "infinite_probe_runner", "drive_runner", "props_runner", "audio_runner", "atmosphere_runner", "weather_runner", "region_runner", "car_styles_runner", "traffic_runner", "physics_runner", "damage_runner", "drift_runner", "perf_runner", "bench_infinite_headless", "bench_infinite_window"]:
+    for runner in ["car_runner", "car_model_runner", "world_runner", "infinite_world_runner", "infinite_probe_runner", "drive_runner", "props_runner", "audio_runner", "atmosphere_runner", "weather_runner", "region_runner", "car_styles_runner", "traffic_runner", "physics_runner", "damage_runner", "drift_runner", "landmark_runner", "boost_runner", "perf_runner", "bench_infinite_headless", "bench_infinite_window"]:
         text = read(f"test/{runner}.gd")
         ok(f"runner:{runner}", "FAILURES=" in text and "quit(" in text)
 
@@ -247,6 +252,8 @@ def main() -> int:
     ok("boost_hud", "RaceGauge" in read("scripts/ui/hud.gd") and "set_race(" in read("scripts/ui/hud.gd") and "set_race(" in read("scripts/main.gd"))
     ok("drive_feel", "STEER_INPUT_CURVE" in car_text and "throttle_pedal" in car_text and "ASSIST_STEER_MAX" in car_text)
     ok("camera_interpolated", "get_global_transform_interpolated" in read("scripts/camera/chase_camera.gd"))
+    ok("landmarks_wired", "InfiniteLandmarkField" in read("scripts/world/infinite/chunk_builder.gd") and "InfiniteLandmarkField.new()" in read("scripts/world/infinite/infinite_world.gd"))
+    ok("landmark_window_glow", "glow_energy" in read("scripts/world/atmosphere.gd") and "glow_energy" in read("scripts/world/infinite/infinite_world.gd"))
     ok("stream_travel_strip", "ahead_radius" in read("scripts/world/infinite/infinite_world.gd") and "travel" in read("scripts/world/infinite/infinite_world.gd"))
     ok("snow_terrain_shader", "snow_level" in snow_shader and "mix(" in snow_shader and "COLOR.rgb" in snow_shader and "set_wet_level" in read("scripts/world/infinite/infinite_world.gd"))
     ok("cars_use_car_kit", "CarKit" in read("scripts/drive/car_model.gd"))
