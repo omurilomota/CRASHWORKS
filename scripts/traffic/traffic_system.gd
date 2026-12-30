@@ -14,6 +14,11 @@ extends Node3D
 ##   traffic.setup(world, car)
 
 signal collided(car_index: int, strength: float, position: Vector3)
+## Fired shortly before a random event starts so the HUD can announce it.
+signal event_announced(event_id: String, title: String, seconds: float)
+## Fired when an event becomes active (duration = active time) and when it
+## ends (event_id and title empty, duration 0).
+signal event_changed(event_id: String, title: String, duration: float)
 
 const LANE_OFFSET: float = 1.7
 const CRUISE_SPEED: float = 10.5
@@ -59,11 +64,48 @@ const STYLES: Array[Dictionary] = [
 	{"style": CarModel.BodyStyle.PICKUP, "paint": Color("4b8a8f"), "roof": Color("efe3c8")},
 	{"style": CarModel.BodyStyle.COUPE, "paint": Color("e2b04a"), "roof": Color("f4ecd8")},
 ]
+## F1 event livery: the coupe shell repainted with bright racing colours plus a
+## rear wing, front splitter and exhaust trail, a lowered/widened stance and a
+## fast convoy speed.
+const F1_STYLES: Array[Dictionary] = [
+	{"style": CarModel.BodyStyle.COUPE, "paint": Color("e21d2b"), "roof": Color("f5f1e6")},
+	{"style": CarModel.BodyStyle.COUPE, "paint": Color("f2c81c"), "roof": Color("17181d")},
+	{"style": CarModel.BodyStyle.COUPE, "paint": Color("1f7ae0"), "roof": Color("f5f1e6")},
+]
+const F1_SPEED_SCALE: float = 1.7
+const F1_ACCEL_SCALE: float = 1.6
+const F1_GAP_SCALE: float = 0.7
+const F1_SHELL_SCALE: Vector3 = Vector3(1.12, 0.84, 1.08)
+const F1_SHELL_OFFSET: Vector3 = Vector3(0.0, -0.09, 0.0)
+const DRIFT_MAX_ANGLE: float = 0.42
+const DRIFT_WOBBLE: float = 0.17
+const DRIFT_SWAY: float = 0.45
+const DRIFT_STEER: float = 0.7
 
 var car_count: int:
 	get:
 		return _cars.size()
 var collision_count: int = 0
+var events_enabled: bool = true:
+	set(value):
+		events_enabled = value
+		if _director != null:
+			_director.enabled = value
+var event_phase: String:
+	get:
+		return _director.phase if _director != null else "idle"
+var current_event: String:
+	get:
+		return _director.event_id if _director != null and _director.phase == "active" else ""
+var event_title: String:
+	get:
+		return _director.title() if _director != null and _director.phase != "idle" else ""
+var event_time_left: float:
+	get:
+		return _director.time_left if _director != null and _director.phase != "idle" else 0.0
+var event_warning: bool:
+	get:
+		return _director != null and _director.phase == "warning"
 
 var _cars: Array[TrafficCar] = []
 var _player: DriveCar = null
@@ -74,12 +116,25 @@ var _lanes: int = 1
 var _lane_width: float = 3.4
 var _paint: StandardMaterial3D = null
 var _style_meshes: Dictionary = {}
+var _f1_meshes: Dictionary = {}
 var _wheel_mesh: ArrayMesh = null
+var _director: TrafficEventDirector = null
+var _fx_mesh_res: SphereMesh = null
+var _fx_material: StandardMaterial3D = null
+var _fx_ramp_res: Gradient = null
+var _wing_mesh: BoxMesh = null
+var _splitter_mesh: BoxMesh = null
+var _wing_material: StandardMaterial3D = null
 
 
 class TrafficCar:
 	var index: int = 0
+	var variant: int = 0
 	var body: RigidBody3D
+	var shell: MeshInstance3D
+	var wing: MeshInstance3D
+	var splitter: MeshInstance3D
+	var fx: CPUParticles3D
 	var wheels: Array[MeshInstance3D] = []
 	var progress: float = 0.0
 	var start_progress: float = 0.0
@@ -88,6 +143,9 @@ class TrafficCar:
 	var wheel_roll: float = 0.0
 	var lane: float = LANE_OFFSET
 	var fade: float = 0.0
+	var drift_phase: float = 0.0
+	var drift_angle: float = 0.0
+	var drift_side: float = 0.0
 
 
 ## Spawns `count` cars on the loop, the first START_GAP ahead of the player.
@@ -99,6 +157,13 @@ func setup(world: DriveWorld, player: DriveCar, count: int = 4) -> void:
 	_player = player
 	if _player != null and not _player.collided.is_connected(_on_player_collided):
 		_player.collided.connect(_on_player_collided)
+	if _director == null:
+		_director = TrafficEventDirector.new()
+		_director.event_warning.connect(_on_director_warning)
+		_director.event_started.connect(_on_director_started)
+		_director.event_ended.connect(_on_director_ended)
+	_director.enabled = events_enabled
+	_director.reset()
 	var profile: Dictionary = {}
 	var infinite: Variant = world.get("infinite")
 	if infinite == null:
@@ -136,8 +201,11 @@ func reset() -> void:
 		car.progress = car.start_progress
 		car.speed = 0.0
 		car.wheel_roll = 0.0
+		car.drift_phase = 0.0
+		car.drift_angle = 0.0
+		car.drift_side = 0.0
 		for wheel: MeshInstance3D in car.wheels:
-			wheel.rotation.x = 0.0
+			wheel.rotation = Vector3.ZERO
 		car.body.global_transform = _sample(car.progress, car.lane)
 		car.body.reset_physics_interpolation()
 
@@ -163,8 +231,16 @@ func lane_transform(progress: float) -> Transform3D:
 
 
 func _physics_process(delta: float) -> void:
+	if _director != null:
+		_director.advance(delta)
 	if _cars.is_empty():
 		return
+	var event: String = current_event
+	var f1: bool = event == TrafficEventDirector.F1
+	var drifting: bool = event == TrafficEventDirector.DRIFT
+	var speed_scale: float = F1_SPEED_SCALE if f1 else 1.0
+	var accel_scale: float = F1_ACCEL_SCALE if f1 else 1.0
+	var gap_scale: float = F1_GAP_SCALE if f1 else 1.0
 	var player_s: float = 0.0
 	var player_z: float = 0.0
 	var player_in_lane: bool = false
@@ -181,21 +257,23 @@ func _physics_process(delta: float) -> void:
 		var car: TrafficCar = _cars[i]
 		# Cars ahead cruise at their own speed so the player catches up to them;
 		# cars behind keep pace and get a boost to rejoin.
-		var target: float = car.cruise
+		var cruise: float = car.cruise * speed_scale
+		var top_speed: float = CATCH_UP_SPEED * speed_scale
+		var target: float = cruise
 		var gap_ahead: float = car.progress - player_z
 		if gap_ahead < 20.0 and player_speed > 1.0:
-			target = clampf(maxf(car.cruise, player_speed * PACE_FACTOR), car.cruise, CATCH_UP_SPEED)
+			target = clampf(maxf(cruise, player_speed * PACE_FACTOR * speed_scale), cruise, top_speed)
 		if player_z - car.progress > CATCH_UP_GAP:
-			target = clampf(maxf(target, player_speed + 2.5), car.cruise, CATCH_UP_SPEED)
+			target = clampf(maxf(target, (player_speed + 2.5) * speed_scale), cruise, top_speed)
 		var ahead: float = _next_gap(i)
 		if ahead < INF:
-			target = minf(target, _approach_speed(ahead, target))
+			target = minf(target, _approach_speed(ahead, target, MIN_GAP * gap_scale))
 		if player_in_lane:
 			var player_gap: float = player_s - car.progress
 			if player_gap > 0.0:
 				target = minf(target, _approach_speed(player_gap, target))
 		if target > car.speed:
-			car.speed = minf(target, car.speed + ACCELERATION * delta)
+			car.speed = minf(target, car.speed + ACCELERATION * accel_scale * delta)
 		else:
 			var decel: float = HARD_BRAKING if target <= 0.0001 else BRAKING
 			car.speed = maxf(target, car.speed - decel * delta)
@@ -205,9 +283,18 @@ func _physics_process(delta: float) -> void:
 			car.fade = maxf(0.0, car.fade - delta / FADE_TIME)
 			_apply_fade(car, car.fade)
 		car.wheel_roll = fposmod(car.wheel_roll + car.speed * delta / WHEEL_RADIUS, TAU)
-		for wheel: MeshInstance3D in car.wheels:
-			wheel.rotation.x = car.wheel_roll
-		car.body.global_transform = _sample(car.progress, car.lane)
+		if drifting:
+			car.drift_phase = fposmod(car.drift_phase + delta * (1.3 + car.speed * 0.09), TAU)
+			var bend: float = _bend(car.progress)
+			car.drift_angle = clampf(bend * 1.8, -DRIFT_MAX_ANGLE, DRIFT_MAX_ANGLE) + sin(car.drift_phase) * DRIFT_WOBBLE
+			car.drift_side = sin(car.drift_phase * 0.65) * DRIFT_SWAY
+		else:
+			car.drift_angle = move_toward(car.drift_angle, 0.0, delta * 2.8)
+			car.drift_side = move_toward(car.drift_side, 0.0, delta * 2.2)
+		var steer: float = clampf(-car.drift_angle * DRIFT_STEER, -0.5, 0.5)
+		for w: int in range(car.wheels.size()):
+			car.wheels[w].rotation = Vector3(car.wheel_roll, steer if w < 2 else 0.0, 0.0)
+		car.body.global_transform = _sample(car.progress, car.lane, car.drift_angle, car.drift_side)
 
 
 ## Brings a car that fell far behind the player back well ahead of them (or one
@@ -234,9 +321,9 @@ func _apply_fade(car: TrafficCar, amount: float) -> void:
 			(child as GeometryInstance3D).transparency = clampf(amount, 0.0, 1.0)
 
 
-## Speed that still allows stopping MIN_GAP behind an obstacle `gap` metres ahead.
-func _approach_speed(gap: float, cruise: float) -> float:
-	var room: float = gap - MIN_GAP
+## Speed that still allows stopping `min_gap` behind an obstacle `gap` metres ahead.
+func _approach_speed(gap: float, cruise: float, min_gap: float = MIN_GAP) -> float:
+	var room: float = gap - min_gap
 	if room <= 0.0:
 		return 0.0
 	return minf(cruise, minf(room * FOLLOW_GAIN, sqrt(room * 2.0 * BRAKING)))
@@ -257,16 +344,26 @@ func _ahead_distance(from: float, to: float) -> float:
 	return to - from
 
 
-func _sample(progress: float, lane: float = LANE_OFFSET) -> Transform3D:
+func _sample(progress: float, lane: float = LANE_OFFSET, yaw_offset: float = 0.0, lateral: float = 0.0) -> Transform3D:
 	if _world == null or _world.infinite == null:
 		return Transform3D.IDENTITY
 	var point: Dictionary = _world.infinite.road_point(progress)
 	var center: Vector3 = point["pos"] as Vector3
 	var right: Vector3 = point["right"] as Vector3
 	var tangent: Vector3 = point["tangent"] as Vector3
-	var position: Vector3 = center + right * lane + Vector3(0.0, RIDE_HEIGHT, 0.0)
-	var yaw: float = atan2(-tangent.x, -tangent.z)
+	var position: Vector3 = center + right * (lane + lateral) + Vector3(0.0, RIDE_HEIGHT, 0.0)
+	var yaw: float = atan2(-tangent.x, -tangent.z) + yaw_offset
 	return Transform3D(Basis(Vector3.UP, yaw), position)
+
+
+## Road curvature ahead of `progress` (radians over the next 6 m); drives how
+## hard a drifting car angles into the corner.
+func _bend(progress: float) -> float:
+	if _world == null or _world.infinite == null:
+		return 0.0
+	var here: Vector3 = _world.infinite.road_point(progress)["tangent"] as Vector3
+	var ahead: Vector3 = _world.infinite.road_point(progress + 6.0)["tangent"] as Vector3
+	return wrapf(atan2(-ahead.x, -ahead.z) - atan2(-here.x, -here.z), -PI, PI)
 
 
 ## Projects a world point onto the road: road distance z and signed lateral
@@ -301,6 +398,11 @@ func _clear() -> void:
 	if _player != null and is_instance_valid(_player) and _player.collided.is_connected(_on_player_collided):
 		_player.collided.disconnect(_on_player_collided)
 	_player = null
+	if _director != null:
+		var was_active: bool = _director.phase == "active"
+		_director.reset()
+		if was_active:
+			event_changed.emit("", "", 0.0)
 	for car: TrafficCar in _cars:
 		if is_instance_valid(car.body):
 			car.body.queue_free()
@@ -322,10 +424,12 @@ func _build_car(index: int, car: TrafficCar) -> void:
 	shape.position = BODY_CENTER
 	shape.shape = _body_shape
 	body.add_child(shape)
+	car.variant = index % STYLES.size()
 	var shell: MeshInstance3D = MeshInstance3D.new()
 	shell.name = "Body"
-	shell.mesh = _style_mesh(index % STYLES.size())
+	shell.mesh = _style_mesh(car.variant)
 	body.add_child(shell)
+	car.shell = shell
 	for i: int in range(WHEEL_MOUNTS.size()):
 		var wheel: MeshInstance3D = MeshInstance3D.new()
 		wheel.name = "Wheel%d" % i
@@ -336,9 +440,158 @@ func _build_car(index: int, car: TrafficCar) -> void:
 		wheel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		body.add_child(wheel)
 		car.wheels.append(wheel)
+	_build_fast_kit(body, car)
+	_build_event_fx(body, car)
 	car.body = body
 	add_child(body)
 	body.global_transform = _sample(car.progress, car.lane)
+
+
+# --- Random events ---------------------------------------------------------
+
+## Starts an event immediately (no warning) for tests and dev triggers.
+func force_event(event_id: String, duration: float = 0.0) -> void:
+	if _director == null:
+		return
+	_director.force(event_id, duration)
+
+
+func cancel_event() -> void:
+	if _director == null:
+		return
+	_director.cancel()
+
+
+func _on_director_warning(event_id: String, title: String, seconds: float) -> void:
+	event_announced.emit(event_id, title, seconds)
+
+
+func _on_director_started(event_id: String, title: String, duration: float) -> void:
+	_apply_event(event_id)
+	event_changed.emit(event_id, title, duration)
+
+
+func _on_director_ended(_event_id: String) -> void:
+	_apply_event("")
+	event_changed.emit("", "", 0.0)
+
+
+func _apply_event(event_id: String) -> void:
+	var f1: bool = event_id == TrafficEventDirector.F1
+	var drift: bool = event_id == TrafficEventDirector.DRIFT
+	for car: TrafficCar in _cars:
+		if car.shell != null:
+			car.shell.mesh = _f1_mesh(car.variant) if f1 else _style_mesh(car.variant)
+			car.shell.scale = F1_SHELL_SCALE if f1 else Vector3.ONE
+			car.shell.position = F1_SHELL_OFFSET if f1 else Vector3.ZERO
+		if car.wing != null:
+			car.wing.visible = f1
+		if car.splitter != null:
+			car.splitter.visible = f1
+		_configure_event_fx(car, event_id if f1 or drift else "")
+		if not drift:
+			car.drift_angle = 0.0
+			car.drift_side = 0.0
+
+
+func _build_fast_kit(body: RigidBody3D, car: TrafficCar) -> void:
+	if _wing_mesh == null:
+		_wing_material = StandardMaterial3D.new()
+		_wing_material.albedo_color = Color("16181d")
+		_wing_material.roughness = 0.4
+		_wing_material.metallic = 0.35
+		_wing_mesh = BoxMesh.new()
+		_wing_mesh.size = Vector3(2.1, 0.07, 0.38)
+		_wing_mesh.material = _wing_material
+		_splitter_mesh = BoxMesh.new()
+		_splitter_mesh.size = Vector3(2.36, 0.05, 0.32)
+		_splitter_mesh.material = _wing_material
+	var wing: MeshInstance3D = MeshInstance3D.new()
+	wing.name = "F1Wing"
+	wing.mesh = _wing_mesh
+	wing.position = Vector3(0.0, 0.52, 1.98)
+	wing.visible = false
+	wing.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	body.add_child(wing)
+	car.wing = wing
+	var splitter: MeshInstance3D = MeshInstance3D.new()
+	splitter.name = "F1Splitter"
+	splitter.mesh = _splitter_mesh
+	splitter.position = Vector3(0.0, -0.5, -2.06)
+	splitter.visible = false
+	splitter.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	body.add_child(splitter)
+	car.splitter = splitter
+
+
+func _build_event_fx(body: RigidBody3D, car: TrafficCar) -> void:
+	if _fx_mesh_res == null:
+		_fx_material = StandardMaterial3D.new()
+		_fx_material.vertex_color_use_as_albedo = true
+		_fx_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_fx_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_fx_mesh_res = SphereMesh.new()
+		_fx_mesh_res.radius = 0.18
+		_fx_mesh_res.height = 0.36
+		_fx_mesh_res.radial_segments = 5
+		_fx_mesh_res.rings = 3
+		_fx_mesh_res.material = _fx_material
+		_fx_ramp_res = Gradient.new()
+		_fx_ramp_res.set_color(0, Color(1.0, 1.0, 1.0, 1.0))
+		_fx_ramp_res.set_color(1, Color(1.0, 1.0, 1.0, 0.0))
+	var fx: CPUParticles3D = CPUParticles3D.new()
+	fx.name = "EventFX"
+	fx.emitting = false
+	fx.visible = false
+	fx.local_coords = false
+	fx.mesh = _fx_mesh_res
+	fx.color_ramp = _fx_ramp_res
+	fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	body.add_child(fx)
+	car.fx = fx
+
+
+func _configure_event_fx(car: TrafficCar, event_id: String) -> void:
+	var fx: CPUParticles3D = car.fx
+	if fx == null:
+		return
+	if event_id == TrafficEventDirector.F1:
+		fx.position = Vector3(0.0, 0.22, 2.0)
+		fx.amount = 10
+		fx.lifetime = 0.38
+		fx.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+		fx.emission_box_extents = Vector3(0.42, 0.04, 0.04)
+		fx.direction = Vector3(0.0, 0.0, 1.0)
+		fx.spread = 10.0
+		fx.initial_velocity_min = 2.0
+		fx.initial_velocity_max = 4.5
+		fx.gravity = Vector3(0.0, 0.2, 0.0)
+		fx.scale_amount_min = 0.5
+		fx.scale_amount_max = 1.0
+		fx.color = Color(1.0, 0.58, 0.16, 0.9)
+		fx.restart()
+		fx.emitting = true
+		fx.visible = true
+	elif event_id == TrafficEventDirector.DRIFT:
+		fx.position = Vector3(0.0, 0.16, 1.32)
+		fx.amount = 12
+		fx.lifetime = 0.65
+		fx.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+		fx.emission_box_extents = Vector3(0.72, 0.04, 0.08)
+		fx.direction = Vector3(0.0, 1.0, 0.0)
+		fx.spread = 55.0
+		fx.initial_velocity_min = 0.4
+		fx.initial_velocity_max = 1.5
+		fx.gravity = Vector3(0.0, 0.9, 0.0)
+		fx.scale_amount_min = 0.8
+		fx.scale_amount_max = 1.7
+		fx.color = Color(0.84, 0.86, 0.9, 0.55)
+		fx.restart()
+		fx.emitting = true
+		fx.visible = true
+	else:
+		fx.emitting = false
+		fx.visible = false
 
 
 # --- Baked CarModel visuals ------------------------------------------------
@@ -358,7 +611,20 @@ func _make_paint_material() -> StandardMaterial3D:
 func _style_mesh(variant: int) -> ArrayMesh:
 	if _style_meshes.has(variant):
 		return _style_meshes[variant] as ArrayMesh
-	var spec: Dictionary = STYLES[variant]
+	var mesh: ArrayMesh = _bake_style(STYLES[variant])
+	_style_meshes[variant] = mesh
+	return mesh
+
+
+func _f1_mesh(variant: int) -> ArrayMesh:
+	if _f1_meshes.has(variant):
+		return _f1_meshes[variant] as ArrayMesh
+	var mesh: ArrayMesh = _bake_style(F1_STYLES[variant])
+	_f1_meshes[variant] = mesh
+	return mesh
+
+
+func _bake_style(spec: Dictionary) -> ArrayMesh:
 	var model: CarModel = CarModel.new()
 	model.body_style = int(spec["style"])
 	model.paint_color = spec["paint"] as Color
@@ -377,7 +643,6 @@ func _style_mesh(variant: int) -> ArrayMesh:
 	var mesh: ArrayMesh = st.commit()
 	mesh.surface_set_material(0, _paint)
 	model.free()
-	_style_meshes[variant] = mesh
 	return mesh
 
 
