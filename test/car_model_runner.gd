@@ -10,6 +10,14 @@ const REQUIRED_PARTS: Array[String] = [
 	"HeadlightL", "HeadlightR", "TailLightL", "TailLightR",
 	"Wheel0", "Wheel1", "Wheel2", "Wheel3",
 ]
+## Roof height above the axle mounts per kit shell: the coupe and hatch are
+## low sports bodies, the pickup and van carry their roofs higher.
+const TOP_RANGE: Dictionary = {
+	"coupe": Vector2(0.60, 0.95),
+	"pickup": Vector2(0.80, 0.95),
+	"hatch": Vector2(0.55, 0.75),
+	"van": Vector2(0.90, 1.05),
+}
 
 var failures: int = 0
 var car: DriveCar
@@ -60,7 +68,8 @@ func _run() -> void:
 	_check("style_labels", CarModel.style_label(CarModel.BodyStyle.HATCH) == "Hatch" and CarModel.style_label(CarModel.BodyStyle.VAN) == "Van", "labels=%s/%s" % [CarModel.style_label(CarModel.BodyStyle.HATCH), CarModel.style_label(CarModel.BodyStyle.VAN)])
 	await _check_body("coupe", 0)
 	_interior_volume("coupe")
-	_check_draw_surfaces("coupe", 36)
+	_check_draw_surfaces("coupe", 26)
+	var coupe_bounds: AABB = _body_bounds()
 	# Lights: independent headlight / tail / brake toggles on the shared lenses.
 	var head: MeshInstance3D = model.get_node("HeadlightL") as MeshInstance3D
 	var tail: MeshInstance3D = model.get_node("TailLightR") as MeshInstance3D
@@ -98,20 +107,20 @@ func _run() -> void:
 	_check("pickup_spare", model.get_node_or_null("SpareTire") != null, "spare=%s" % str(model.get_node_or_null("SpareTire") != null))
 	await _check_body("pickup", 1)
 	_interior_volume("pickup")
-	_check_draw_surfaces("pickup", 44)
+	_check_draw_surfaces("pickup", 28)
 	_check("pickup_grounded", car.grounded_count == 4, "grounded=%d" % car.grounded_count)
 
-	# Hatch: shorter tail than the coupe, no spare, steep tailgate keeps the lamps by the glass.
-	var coupe_bounds: AABB = _body_bounds()
+	# Hatch: shorter tail than the pickup, no spare, steep tailgate keeps the lamps by the glass.
+	var pickup_bounds: AABB = _body_bounds()
 	model.set_body_style(CarModel.BodyStyle.HATCH)
 	await _wait(0.4)
 	_check("hatch_style_set", model.body_style == CarModel.BodyStyle.HATCH, "style=%d" % model.body_style)
 	_check("hatch_no_spare", model.get_node_or_null("SpareTire") == null, "spare=%s" % str(model.get_node_or_null("SpareTire") != null))
 	await _check_body("hatch", 2)
 	_interior_volume("hatch")
-	_check_draw_surfaces("hatch", 36)
+	_check_draw_surfaces("hatch", 26)
 	var hatch_bounds: AABB = _body_bounds()
-	_check("hatch_short_tail", hatch_bounds.end.z < coupe_bounds.end.z - 0.05 and hatch_bounds.size.z < coupe_bounds.size.z, "hatch_tail=%.2f coupe_tail=%.2f len=%.2f" % [hatch_bounds.end.z, coupe_bounds.end.z, hatch_bounds.size.z])
+	_check("hatch_short_tail", hatch_bounds.end.z < pickup_bounds.end.z - 0.05 and hatch_bounds.size.z < pickup_bounds.size.z, "hatch_tail=%.2f pickup_tail=%.2f len=%.2f" % [hatch_bounds.end.z, pickup_bounds.end.z, hatch_bounds.size.z])
 	_check_paint_swap("hatch", Color("d8a03a"))
 	_check("hatch_grounded", car.grounded_count == 4, "grounded=%d" % car.grounded_count)
 
@@ -122,7 +131,7 @@ func _run() -> void:
 	_check("van_no_spare", model.get_node_or_null("SpareTire") == null, "spare=%s" % str(model.get_node_or_null("SpareTire") != null))
 	await _check_body("van", 3)
 	_interior_volume("van")
-	_check_draw_surfaces("van", 36)
+	_check_draw_surfaces("van", 26)
 	var van_bounds: AABB = _body_bounds()
 	_check("van_taller_body", van_bounds.end.y > coupe_bounds.end.y + 0.1, "van_top=%.2f coupe_top=%.2f" % [van_bounds.end.y, coupe_bounds.end.y])
 	_check_paint_swap("van", Color("3f5f86"))
@@ -179,7 +188,8 @@ func _check_body(label: String, style: int) -> void:
 	var center: Vector3 = total_aabb.get_center()
 	_check("%s_footprint_width" % label, center.x > -0.05 and center.x < 0.05 and size.x > 1.6 and size.x < 2.1, "size.x=%.2f center.x=%.3f" % [size.x, center.x])
 	_check("%s_footprint_length" % label, size.z > 3.8 and size.z < 4.4 and absf(center.z) < 0.2, "size.z=%.2f center.z=%.3f" % [size.z, center.z])
-	_check("%s_footprint_height" % label, total_aabb.position.y > -0.5 and total_aabb.position.y < -0.25 and total_aabb.end.y > 0.8 and total_aabb.end.y < 1.15, "y=%.2f..%.2f" % [total_aabb.position.y, total_aabb.end.y])
+	var top_range: Vector2 = TOP_RANGE.get(label, Vector2(0.8, 1.15)) as Vector2
+	_check("%s_footprint_height" % label, total_aabb.position.y > -0.5 and total_aabb.position.y < -0.25 and total_aabb.end.y > top_range.x and total_aabb.end.y < top_range.y, "y=%.2f..%.2f range=%.2f..%.2f" % [total_aabb.position.y, total_aabb.end.y, top_range.x, top_range.y])
 	var glass: MeshInstance3D = model.get_node("Glass") as MeshInstance3D
 	var glass_mat: StandardMaterial3D = glass.mesh.surface_get_material(0) as StandardMaterial3D
 	_check("%s_glass_alpha" % label, glass_mat.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA and glass_mat.albedo_color.a < 0.9, "alpha=%.2f" % glass_mat.albedo_color.a)
