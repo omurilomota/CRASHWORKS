@@ -189,7 +189,7 @@ func _read_driving_input() -> void:
 	var handbrake: bool = Input.is_action_pressed("handbrake") or hud.touch_handbrake
 	car.boost_input = Input.is_action_pressed("boost") or hud.touch_boost
 	if start_menu.visible and (forward or back or absf(steer) > 0.01):
-		_on_start_requested(start_menu.region_id, start_menu.weather, start_menu.atmosphere, start_menu.car_style)
+		_on_start_requested(start_menu.region_id, start_menu.weather, start_menu.atmosphere, start_menu.car_style, start_menu.map_id)
 	car.handbrake = handbrake
 	car.steer_input = clampf(steer, -1.0, 1.0)
 	var v_fwd: float = car.forward_speed()

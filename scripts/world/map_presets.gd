@@ -22,7 +22,7 @@ const PROFILES: Dictionary = {
 		"road_half": 6.4,
 		"surface": "asphalt",
 		"lines": true,
-		"traffic": 12,
+		"traffic": 14,
 		"cruise": 16.5,
 		"lanes": 2,
 		"lane_width": 3.4,

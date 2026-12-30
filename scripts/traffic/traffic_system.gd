@@ -33,8 +33,11 @@ const SPAWN_BEHIND: float = 300.0
 ## A car this far behind the player speeds up to catch up instead of being
 ## popped in ahead of the camera.
 const CATCH_UP_GAP: float = 45.0
+## Cruise share of the player's speed while driving, so traffic is always in
+## sight instead of freezing in the mirror.
+const PACE_FACTOR: float = 0.82
 const CATCH_UP_SPEED: float = 31.0
-const MAX_CARS: int = 8
+const MAX_CARS: int = 16
 const RIDE_HEIGHT: float = 0.645
 const WHEEL_RADIUS: float = 0.34
 const WHEEL_REST: float = 0.30
@@ -170,9 +173,13 @@ func _physics_process(delta: float) -> void:
 				player_in_lane = true
 	for i: int in range(_cars.size()):
 		var car: TrafficCar = _cars[i]
+		# Traffic keeps pace with the player so there is always someone to catch
+		# or be caught; cars far behind get a small boost to rejoin.
 		var target: float = car.cruise
+		if player_speed > 1.0:
+			target = clampf(maxf(car.cruise, player_speed * PACE_FACTOR), car.cruise, CATCH_UP_SPEED)
 		if player_z - car.progress > CATCH_UP_GAP:
-			target = clampf(maxf(car.cruise, player_speed + 2.5), car.cruise, CATCH_UP_SPEED)
+			target = clampf(maxf(target, player_speed + 2.5), car.cruise, CATCH_UP_SPEED)
 		var ahead: float = _next_gap(i)
 		if ahead < INF:
 			target = minf(target, _approach_speed(ahead, target))

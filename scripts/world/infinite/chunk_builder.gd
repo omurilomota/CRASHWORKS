@@ -283,6 +283,9 @@ func _build_road(root: Node3D, key: Vector2i) -> void:
 	var ln_v: PackedVector3Array = PackedVector3Array()
 	var ln_n: PackedVector3Array = PackedVector3Array()
 	var ln_c: PackedColorArray = PackedColorArray()
+	var profile: Dictionary = world.map_profile
+	var lanes: int = maxi(1, int(profile.get("lanes", 1)))
+	var lane_width: float = float(profile.get("lane_width", 3.4))
 
 	var half: float = InfiniteRoadField.ROAD_HALF
 	var outer: float = half + InfiniteRoadField.SHOULDER
@@ -292,6 +295,9 @@ func _build_road(root: Node3D, key: Vector2i) -> void:
 	var prev_sr: Vector3 = Vector3.ZERO
 	var prev_cl: Vector3 = Vector3.ZERO
 	var prev_cr: Vector3 = Vector3.ZERO
+	var prev_lane: Dictionary = {}
+	var prev_lane_l: Dictionary = {}
+	var prev_lane_r: Dictionary = {}
 	for i: int in range(segments + 1):
 		var zz: float = z0 + float(i) * ROAD_STEP
 		var rx: float = road.road_x(zz)
@@ -312,6 +318,20 @@ func _build_road(root: Node3D, key: Vector2i) -> void:
 			_quad_tex(sh_v, sh_n, sh_uv, sh_c, sh_f, prev_r, prev_sr, sr, r, Color.WHITE, true)
 			if posmod(key.y * segments + i - 1, 4) < 2:
 				_quad_plain(ln_v, ln_n, ln_c, prev_cl, prev_cr, cr, cl, Color.WHITE)
+			if lanes > 1:
+				for lane: int in range(1, lanes):
+					var off: float = float(lane) * lane_width
+					for side: float in [-1.0, 1.0]:
+						if posmod(key.y * segments + i - 1, 4) < 2:
+							var a0: Vector3 = pos + right * (side * off - 0.07) + Vector3(0.0, 0.058, 0.0)
+							var a1: Vector3 = pos + right * (side * off + 0.07) + Vector3(0.0, 0.058, 0.0)
+							if prev_lane.get(side, 0) == 1:
+								_quad_plain(ln_v, ln_n, ln_c, prev_lane_l[side], prev_lane_r[side], a1, a0, Color.WHITE)
+							prev_lane[side] = 1
+							prev_lane_l[side] = a0
+							prev_lane_r[side] = a1
+						else:
+							prev_lane[side] = 0
 		prev_l = l
 		prev_r = r
 		prev_sl = sl
@@ -319,7 +339,6 @@ func _build_road(root: Node3D, key: Vector2i) -> void:
 		prev_cl = cl
 		prev_cr = cr
 
-	var profile: Dictionary = world.map_profile
 	var paved: bool = str(profile.get("surface", "asphalt")) == "asphalt"
 	_add_mesh(root, "RoadDeck", deck_v, deck_n, deck_uv, deck_c, world.asphalt_material if paved else world.dirt_material)
 	_add_mesh(root, "RoadShoulder", sh_v, sh_n, sh_uv, sh_c, world.dirt_material)
