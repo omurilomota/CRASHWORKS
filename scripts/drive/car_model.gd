@@ -65,11 +65,18 @@ var _kit: Dictionary = {}
 var _body_bounds: AABB = AABB()
 var _glass_bounds: AABB = AABB()
 var _built: bool = false
+const DENT_DEPTH: float = 0.16
+const DENT_RADIUS: float = 1.05
+
+signal body_rebuilt
+
 var _detached: Dictionary = {}
+var _dents: Array[Dictionary] = []
 var _dent_base: Array = []
 var _dent_arrays: Array = []
 var _dent_mesh_arrays: Array = []
 var _dent_materials: Array = []
+var _part_centers: Dictionary = {}
 
 
 func _ready() -> void:
@@ -131,9 +138,11 @@ func rebuild() -> void:
 		child.free()
 	_wheel_roots.clear()
 	_wheel_spinners.clear()
+	_part_centers.clear()
 	_built = false
 	if is_inside_tree():
 		build()
+		body_rebuilt.emit()
 
 
 ## Removes one detachable piece from the body and returns the debris recipe:
@@ -166,7 +175,7 @@ func detach_part(id: String) -> Dictionary:
 
 ## Puts every detached piece back on the body.
 func restore_parts() -> void:
-	var had_dents: bool = not _dent_base.is_empty()
+	var had_dents: bool = not _dents.is_empty()
 	if _detached.is_empty() and not had_dents:
 		return
 	_detached.clear()
@@ -195,6 +204,8 @@ func _rebuild_body() -> void:
 		remove_child(previous)
 		previous.free()
 	_emit_body(false)
+	if not _dents.is_empty():
+		_reapply_dents()
 
 
 func set_lights(enabled: bool) -> void:
@@ -474,17 +485,35 @@ func _build_interior(b: Builder) -> void:
 	var plate: Material = _mat("plate")
 	var belt: float = _glass_bounds.position.y
 	var floor_y: float = belt - 0.24
+	var roof_y: float = clampf(_glass_bounds.end.y - 0.03, belt + 0.14, _body_bounds.end.y - 0.05)
 	var front: float = _glass_bounds.position.z + 0.04
 	var rear: float = minf(_glass_bounds.end.z - 0.10, front + 2.40)
 	rear = maxf(rear, front + 1.10)
 	var span: float = rear - front
 	var center_z: float = (front + rear) * 0.5
 	var half: float = clampf(_glass_bounds.size.x * 0.5 - 0.06, 0.55, BODY_HALF_WIDTH - 0.14)
+	var roof: Dictionary = _roof_span()
+	var roof_z0: float = clampf(float(roof["z0"]), front + 0.10, rear - 0.30)
+	var roof_z1: float = clampf(float(roof["z1"]), roof_z0 + 0.40, rear - 0.10)
+	var roof_span: float = roof_z1 - roof_z0
+	var roof_mid: float = (roof_z0 + roof_z1) * 0.5
+	var top_half: float = clampf(float(roof["half"]) - 0.06, 0.36, half)
+	var upper_h: float = roof_y - belt + 0.02
+	var upper_y: float = (roof_y + belt) * 0.5
+	var lower_h: float = belt - floor_y - 0.02
 
-	# Cabin tub: floor, window sills and a parcel shelf closing the rear.
+	# Closed cabin tub: floor, window-sill walls, narrower upper walls under
+	# the roof, front and rear bulkheads and a headliner, so nothing shows
+	# through the car body.
 	b.box("interior", interior, Vector3(half * 2.0, 0.05, span), Vector3(0.0, floor_y + 0.025, center_z), Vector3.ZERO, 0.02)
 	for side: float in [-1.0, 1.0]:
-		b.box("interior", interior, Vector3(0.05, belt - floor_y - 0.02, span), Vector3(side * (half - 0.025), (belt + floor_y) * 0.5 + 0.01, center_z), Vector3.ZERO, 0.01)
+		b.box("interior", interior, Vector3(0.05, lower_h, span), Vector3(side * (half - 0.025), (belt + floor_y) * 0.5 + 0.01, center_z), Vector3.ZERO, 0.01)
+		b.box("interior", interior, Vector3(0.05, upper_h, roof_span), Vector3(side * (top_half - 0.025), upper_y, roof_mid), Vector3.ZERO, 0.01)
+	b.box("interior", interior, Vector3(top_half * 2.0, 0.05, roof_span), Vector3(0.0, roof_y, roof_mid), Vector3.ZERO, 0.02)
+	b.box("interior", interior, Vector3(half * 2.0 - 0.02, lower_h, 0.05), Vector3(0.0, (belt + floor_y) * 0.5, front + 0.04), Vector3.ZERO, 0.01)
+	b.box("interior", interior, Vector3(half * 2.0 - 0.02, lower_h, 0.05), Vector3(0.0, (belt + floor_y) * 0.5, rear - 0.04), Vector3.ZERO, 0.01)
+	b.box("interior", interior, Vector3(top_half * 2.0, upper_h, 0.05), Vector3(0.0, upper_y, roof_z0 + 0.02), Vector3.ZERO, 0.01)
+	b.box("interior", interior, Vector3(top_half * 2.0, upper_h, 0.05), Vector3(0.0, upper_y, roof_z1 - 0.02), Vector3.ZERO, 0.01)
 	b.box("interior", interior, Vector3(half * 2.0 - 0.06, 0.04, minf(span * 0.42, 0.9)), Vector3(0.0, belt - 0.02, rear - minf(span * 0.42, 0.9) * 0.5), Vector3.ZERO, 0.015)
 
 	# Dashboard, binnacle and gauges.
@@ -511,6 +540,35 @@ func _build_interior(b: Builder) -> void:
 	_steering_wheel(b, Vector3(-0.33, cushion_y + 0.20, seat_z - 0.24), 64.0)
 	b.cyl("interior", interior, 0.024, 0.20, Vector3(-0.33, cushion_y + 0.17, seat_z - 0.335), Vector3(64.0, 0.0, 0.0), 8)
 	b.box("interior", interior, Vector3(0.20, 0.05, 0.03), Vector3(0.0, belt + 0.135, front + 0.26), Vector3.ZERO, 0.012)
+
+
+## Roof footprint measured on the glass: the span of the window vertices near
+## the top of the greenhouse, so the headliner and upper walls stay under the
+## roof instead of poking out of a sloping cabin.
+func _roof_span() -> Dictionary:
+	var fallback: Dictionary = {
+		"z0": _glass_bounds.position.z + 0.25,
+		"z1": _glass_bounds.end.z - 0.25,
+		"half": _glass_bounds.size.x * 0.5 - 0.14,
+	}
+	var glass: MeshInstance3D = get_node_or_null("Glass") as MeshInstance3D
+	if glass == null or glass.mesh == null:
+		return fallback
+	var top: float = _glass_bounds.end.y - 0.03
+	var lo: float = INF
+	var hi: float = -INF
+	var reach: float = 0.0
+	for s: int in range(glass.mesh.get_surface_count()):
+		var arrays: Array = glass.mesh.surface_get_arrays(s)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array
+		for v: Vector3 in verts:
+			if v.y >= top:
+				lo = minf(lo, v.z)
+				hi = maxf(hi, v.z)
+				reach = maxf(reach, absf(v.x))
+	if hi - lo < 0.5:
+		return fallback
+	return {"z0": lo, "z1": hi, "half": reach}
 
 
 func _steering_wheel(b: Builder, at: Vector3, tilt_deg: float) -> void:
@@ -722,6 +780,65 @@ func part_ids() -> Array[String]:
 	return PART_IDS.duplicate()
 
 
+## Local-space centre of a detachable piece, used to tell which part took the
+## hit; falls back to the model origin for unknown ids.
+func part_center(id: String) -> Vector3:
+	if _part_centers.has(id):
+		return _part_centers[id] as Vector3
+	if not _built:
+		return Vector3.ZERO
+	var center: Vector3 = Vector3.ZERO
+	var batches: Dictionary = _panel_batches(id)
+	if not batches.is_empty():
+		var box: AABB = AABB()
+		var first: bool = true
+		for key: String in batches:
+			var positions: PackedVector3Array = (batches[key] as Dictionary)["positions"] as PackedVector3Array
+			for point: Vector3 in positions:
+				box = AABB(point, Vector3.ZERO) if first else box.expand(point)
+				first = false
+		if not first:
+			center = box.get_center()
+	elif PART_IDS.has(id):
+		var probe: Builder = Builder.new()
+		_build_part_geometry(probe, id, Vector3.ZERO)
+		var mesh: ArrayMesh = probe.commit(BODY_BATCHES)
+		if mesh.get_surface_count() > 0:
+			center = mesh.get_aabb().get_center()
+	_part_centers[id] = center
+	return center
+
+
+## Closed collision shell for this body, as boxes in model space: the lower
+## shell from floor to belt line and a cabin box from there to the roof, so
+## nothing can slip through the glass, the roof or the floor.
+func collision_hull() -> Array[Dictionary]:
+	var boxes: Array[Dictionary] = []
+	if not _built:
+		return boxes
+	var y0: float = _body_bounds.position.y
+	var center: Vector3 = _body_bounds.get_center()
+	var half_w: float = clampf(_body_bounds.size.x * 0.5, 0.8, BODY_HALF_WIDTH + 0.03)
+	var belt: float = clampf(_glass_bounds.position.y, y0 + 0.25, _body_bounds.end.y - 0.10)
+	boxes.append({
+		"size": Vector3(half_w * 2.0, belt - y0, _body_bounds.size.z),
+		"center": Vector3(center.x, (y0 + belt) * 0.5, center.z),
+	})
+	var top: float = _body_bounds.end.y
+	if top > belt + 0.04:
+		var cabin_w: float = clampf(_glass_bounds.size.x, 1.15, half_w * 2.0)
+		var z0: float = maxf(_glass_bounds.position.z, _body_bounds.position.z)
+		var z1: float = minf(_glass_bounds.end.z, _body_bounds.end.z)
+		if z1 - z0 < 0.8:
+			z0 = _body_bounds.position.z
+			z1 = _body_bounds.end.z
+		boxes.append({
+			"size": Vector3(cabin_w, top - belt, z1 - z0),
+			"center": Vector3(center.x, (belt + top) * 0.5, (z0 + z1) * 0.5),
+		})
+	return boxes
+
+
 func _body_materials() -> Dictionary:
 	return {
 		"paint": _mat("paint"),
@@ -792,41 +909,74 @@ func _shifted_mesh(mesh: ArrayMesh, offset: Vector3) -> ArrayMesh:
 	return out
 
 
-## Dents the artist body around a local point: vertices inside `radius` are
-## pushed inward along their normal, and the surface normals are regenerated.
-func dent_at(world_point: Vector3, strength: float, radius: float = 1.05) -> void:
-	if not _built or not _is_artist():
+## Dents the body around a world point: vertices inside `radius` are pushed
+## inward along their normals and drawn toward the impact so the panel loses
+## volume. Works on any body, successive hits add up, and the dents survive
+## panel rebuilds until restore_parts() clears them.
+func dent_at(world_point: Vector3, strength: float, radius: float = DENT_RADIUS) -> void:
+	if not _built:
 		return
 	var body: MeshInstance3D = get_node_or_null("Body") as MeshInstance3D
 	if body == null or body.mesh == null:
 		return
 	var local_point: Vector3 = body.to_local(world_point)
+	var clamped: float = clampf(strength, 0.0, 1.0)
+	var depth: float = clamped * DENT_DEPTH
+	var reach: float = radius * lerpf(0.8, 1.15, clamped)
+	_dents.append({"point": local_point, "depth": depth, "radius": reach})
 	if _dent_base.is_empty():
-		for s: int in range(body.mesh.get_surface_count()):
-			_dent_base.append(body.mesh.surface_get_arrays(s))
-			_dent_materials.append(body.mesh.surface_get_material(s))
-			_dent_arrays.append(null)
-			_dent_mesh_arrays.append(null)
-	var depth: float = clampf(strength, 0.0, 1.0) * 0.14
-	var changed: bool = false
+		_cache_dent_base(body)
+	_apply_dent(body, local_point, depth, reach)
+
+
+func _cache_dent_base(body: MeshInstance3D) -> void:
+	_dent_base.clear()
+	_dent_arrays.clear()
+	_dent_mesh_arrays.clear()
+	_dent_materials.clear()
 	for s: int in range(body.mesh.get_surface_count()):
+		_dent_base.append(body.mesh.surface_get_arrays(s))
+		_dent_materials.append(body.mesh.surface_get_material(s))
+		_dent_arrays.append(null)
+		_dent_mesh_arrays.append(null)
+
+
+func _apply_dent(body: MeshInstance3D, local_point: Vector3, depth: float, radius: float) -> void:
+	var changed: bool = false
+	for s: int in range(_dent_base.size()):
 		var base: Array = _dent_base[s] as Array
 		var source_normals: PackedVector3Array = base[Mesh.ARRAY_NORMAL] as PackedVector3Array if base[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
 		var verts: PackedVector3Array = _dent_arrays[s] as PackedVector3Array if _dent_arrays[s] != null else base[Mesh.ARRAY_VERTEX] as PackedVector3Array
 		var box: AABB = _verts_box(verts)
 		if box.grow(radius + depth).has_point(local_point) == false:
 			continue
+		var touched: bool = false
 		for i: int in range(verts.size()):
 			var dist: float = verts[i].distance_to(local_point)
-			if dist < radius:
-				var falloff: float = 1.0 - dist / radius
-				var push: Vector3 = (source_normals[i] if i < source_normals.size() else Vector3.UP) * (-depth * falloff * falloff)
-				verts[i] += push
-		_dent_arrays[s] = verts
-		_dent_mesh_arrays[s] = _recomputed(base, verts)
-		changed = true
+			if dist >= radius:
+				continue
+			var falloff: float = 1.0 - dist / radius
+			var bulge: float = falloff * falloff
+			var normal: Vector3 = source_normals[i] if i < source_normals.size() else Vector3.UP
+			var push: Vector3 = normal * (-depth * bulge)
+			push += (local_point - verts[i]) * (bulge * 0.35)
+			verts[i] += push
+			touched = true
+		if touched:
+			_dent_arrays[s] = verts
+			_dent_mesh_arrays[s] = _recomputed(base, verts)
+			changed = true
 	if changed:
 		_apply_dent_mesh(body)
+
+
+func _reapply_dents() -> void:
+	var body: MeshInstance3D = get_node_or_null("Body") as MeshInstance3D
+	if body == null or body.mesh == null:
+		return
+	_cache_dent_base(body)
+	for record: Dictionary in _dents:
+		_apply_dent(body, record["point"] as Vector3, float(record["depth"]), float(record["radius"]))
 
 
 func _recomputed(base: Array, verts: PackedVector3Array) -> Array:
@@ -852,6 +1002,7 @@ func _apply_dent_mesh(body: MeshInstance3D) -> void:
 
 
 func _repair_dents() -> void:
+	_dents.clear()
 	_dent_base.clear()
 	_dent_arrays.clear()
 	_dent_mesh_arrays.clear()

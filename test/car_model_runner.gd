@@ -136,6 +136,15 @@ func _run() -> void:
 	_check("van_taller_body", van_bounds.end.y > coupe_bounds.end.y + 0.05, "van_top=%.2f coupe_top=%.2f" % [van_bounds.end.y, coupe_bounds.end.y])
 	_check_paint_swap("van", Color("3f5f86"))
 	_check("van_grounded", car.grounded_count == 4, "grounded=%d" % car.grounded_count)
+	# Kit shells dent too, and restore_parts() puts the skin back.
+	var van_body: MeshInstance3D = model.get_node("Body") as MeshInstance3D
+	var van_top: float = (van_body.transform * van_body.mesh.get_aabb()).end.y
+	model.dent_at(model.to_global(Vector3(0.86, van_top * 0.55, 0.0)), 1.0)
+	_check("van_dents", model.dented_surfaces() > 0, "dented=%d" % model.dented_surfaces())
+	var hull: Array[Dictionary] = model.collision_hull()
+	_check("van_hull_closed", hull.size() >= 2 and (hull[0]["size"] as Vector3).y > 0.3 and (hull[1]["size"] as Vector3).y > 0.12, "boxes=%d" % hull.size())
+	model.restore_parts()
+	_check("van_dent_repaired", model.dented_surfaces() == 0, "dented=%d" % model.dented_surfaces())
 
 	model.set_body_style_id("coupe")
 	model.set_paint_color(Color("3f7f86"))

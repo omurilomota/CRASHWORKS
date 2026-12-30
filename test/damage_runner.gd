@@ -106,8 +106,40 @@ func _drive_from_spawn(seconds: float) -> float:
 
 
 func _hit(strength: float) -> void:
+	await _hit_at(strength, Vector3(0.0, 0.2, -2.0))
+
+
+func _hit_at(strength: float, offset: Vector3) -> void:
 	await _wait(DriveDamage.HIT_COOLDOWN + 0.05)
-	damage.apply_hit(strength, car.global_position + Vector3(0.0, 0.2, -2.0), "solid")
+	damage.apply_hit(strength, car.global_position + offset, "solid")
+
+
+func _hull_covers(point: Vector3) -> bool:
+	for child: Node in car.get_children():
+		if not (child is CollisionShape3D):
+			continue
+		var node: CollisionShape3D = child as CollisionShape3D
+		if node.shape is BoxShape3D and not node.disabled:
+			var local: Vector3 = node.global_transform.affine_inverse() * point
+			var half: Vector3 = (node.shape as BoxShape3D).size * 0.5
+			if absf(local.x) <= half.x and absf(local.y) <= half.y and absf(local.z) <= half.z:
+				return true
+	return false
+
+
+func _check_collision_hull() -> void:
+	var shapes: int = 0
+	for child: Node in car.get_children():
+		if child is CollisionShape3D and (child as CollisionShape3D).shape != null:
+			shapes += 1
+	var body: MeshInstance3D = model.get_node_or_null("Body") as MeshInstance3D
+	var top: float = 0.7
+	if body != null and body.mesh != null:
+		top = (body.transform * body.mesh.get_aabb()).end.y
+	var roof_point: Vector3 = car.global_transform * Vector3(0.0, top - 0.02, 0.0)
+	var cabin_point: Vector3 = car.global_transform * Vector3(0.0, 0.45, 0.0)
+	var floor_point: Vector3 = car.global_transform * Vector3(0.0, -0.15, 0.0)
+	_check("hull_closed", shapes >= 2 and _hull_covers(roof_point) and _hull_covers(cabin_point) and _hull_covers(floor_point), "shapes=%d roof=%s cabin=%s floor=%s top=%.2f" % [shapes, str(_hull_covers(roof_point)), str(_hull_covers(cabin_point)), str(_hull_covers(floor_point)), top])
 
 
 func _run() -> void:
@@ -126,6 +158,7 @@ func _check_neutral_and_baseline() -> void:
 	_check("no_parts_broken_initially", damage.broken_parts().is_empty() and damage.debris_count() == 0 and model.detached_parts().is_empty(), "broken=%s" % str(damage.broken_parts()))
 	_check("neutral_penalties", _neutral(), "power=%.2f grip=%.2f front=%.2f pull=%.3f cap=%.2f" % [car.damage_power_scale, car.damage_grip_scale, car.damage_front_grip, car.damage_steer_pull, car.damage_speed_cap])
 	_check("spawn_grounded", car.grounded_count == 4 and absf(car.steer_angle) < NEUTRAL_EPS, "grounded=%d steer=%.4f" % [car.grounded_count, car.steer_angle])
+	_check_collision_hull()
 	healthy_speed = await _drive_from_spawn(4.0)
 	_check("healthy_accelerates", healthy_speed > 45.0, "speed=%.1f km/h" % healthy_speed)
 
@@ -139,7 +172,9 @@ func _check_impacts_and_parts() -> void:
 	var weight: float = (700.0 - DriveDamage.MIN_HIT) / (DriveDamage.HEAVY_HIT - DriveDamage.MIN_HIT)
 	var expected: float = 100.0 - lerpf(DriveDamage.MIN_HIT_DAMAGE, DriveDamage.MAX_HIT_DAMAGE, weight)
 	_check("hard_hit_damages", absf(damage.health - expected) < 0.01 and damage.health < 100.0, "health=%.2f expected=%.2f" % [damage.health, expected])
-	_check("first_part_detaches", damage.broken_parts() == [all_parts[0]] and model.is_part_detached(all_parts[0]) and not model.is_part_detached(all_parts[1]), "broken=%s" % str(damage.broken_parts()))
+	_check("one_hit_only_dents", damage.broken_parts().is_empty() and model.detached_parts().is_empty() and model.dented_surfaces() > 0, "broken=%s dented=%d" % [str(damage.broken_parts()), model.dented_surfaces()])
+	await _hit_at(820.0, Vector3(0.0, 0.15, -2.0))
+	_check("strong_hit_rips_nearby_panel", damage.broken_parts().size() == 1 and model.is_part_detached(damage.broken_parts()[0]) and model.dented_surfaces() > 0, "broken=%s dented=%d" % [str(damage.broken_parts()), model.dented_surfaces()])
 	var debris: Array[Node] = _debris_nodes()
 	var debris_ok: bool = debris.size() == 1 and damage.debris_count() == 1
 	if debris_ok:
@@ -155,16 +190,17 @@ func _check_impacts_and_parts() -> void:
 	_check("debris_spawned", debris_ok, "debris=%d" % debris.size())
 	_check("penalties_grow", car.damage_power_scale < 1.0 and car.damage_grip_scale < 1.0 and car.damage_front_grip < 1.0 and car.damage_steer_pull > 0.0 and car.damage_speed_cap < 1.0, "power=%.2f grip=%.2f front=%.2f pull=%.3f cap=%.2f" % [car.damage_power_scale, car.damage_grip_scale, car.damage_front_grip, car.damage_steer_pull, car.damage_speed_cap])
 
-	await _hit(820.0)
-	_check("second_hit_detaches_pair", absf(damage.health - 52.36) < 0.05 and damage.broken_parts().has(all_parts[1]) and damage.broken_parts().has(all_parts[2]) and damage.debris_count() == 3, "health=%.2f broken=%d debris=%d" % [damage.health, damage.broken_parts().size(), damage.debris_count()])
-	await _hit(820.0)
-	_check("debris_capped", damage.broken_parts().has(all_parts[3]) and damage.debris_count() == DriveDamage.MAX_DEBRIS and _debris_nodes().size() == DriveDamage.MAX_DEBRIS, "broken=%d debris=%d cap=%d" % [damage.broken_parts().size(), damage.debris_count(), DriveDamage.MAX_DEBRIS])
-	await _hit(820.0)
+	var spots: Array[Vector3] = [Vector3(0.0, 0.15, 1.9), Vector3(-0.95, 0.25, 0.0), Vector3(0.95, 0.25, 0.0), Vector3(0.0, 0.55, 0.0)]
+	var guard: int = 0
+	while damage.broken_parts().size() < all_parts.size() and guard < 12:
+		await _hit_at(820.0, spots[guard % spots.size()])
+		guard += 1
 	var all_broken: bool = true
 	for id: String in all_parts:
 		if not damage.broken_parts().has(id) or not model.is_part_detached(id):
 			all_broken = false
-	_check("all_parts_detached", all_broken and damage.broken_parts().size() == all_parts.size(), "broken=%s" % str(damage.broken_parts()))
+	_check("all_parts_detach_under_wreck", all_broken and damage.broken_parts().size() == all_parts.size(), "broken=%s hits=%d" % [str(damage.broken_parts()), guard])
+	_check("debris_capped", damage.debris_count() == DriveDamage.MAX_DEBRIS and _debris_nodes().size() == DriveDamage.MAX_DEBRIS, "broken=%d debris=%d cap=%d" % [damage.broken_parts().size(), damage.debris_count(), DriveDamage.MAX_DEBRIS])
 	await _hit(820.0)
 	_check("health_floors_at_zero", damage.health == 0.0 and damage.is_wrecked() and damage.damage_ratio() == 1.0, "health=%.2f" % damage.health)
 	await _hit(820.0)
@@ -207,7 +243,7 @@ func _check_repair() -> void:
 	await _wait(0.05)
 	_check("repair_clears_debris", damage.debris_count() == 0 and _debris_nodes().is_empty() and damage.get_child_count() == 0, "debris=%d children=%d" % [damage.debris_count(), damage.get_child_count()])
 	var body_mesh: MeshInstance3D = model.get_node_or_null("Body") as MeshInstance3D
-	_check("repair_restores_body", body_mesh != null and body_mesh.mesh != null and body_mesh.mesh.get_surface_count() > 0, "surfaces=%d" % (body_mesh.mesh.get_surface_count() if body_mesh != null and body_mesh.mesh != null else 0))
+	_check("repair_restores_body", body_mesh != null and body_mesh.mesh != null and body_mesh.mesh.get_surface_count() > 0 and model.dented_surfaces() == 0, "surfaces=%d dented=%d" % [(body_mesh.mesh.get_surface_count() if body_mesh != null and body_mesh.mesh != null else 0), model.dented_surfaces()])
 	var repaired_speed: float = await _drive_from_spawn(4.0)
 	_check("repaired_matches_baseline", absf(repaired_speed - healthy_speed) < 2.0, "repaired=%.1f healthy=%.1f km/h" % [repaired_speed, healthy_speed])
 

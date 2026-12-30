@@ -26,19 +26,29 @@ const KIND_DAMAGE: Dictionary = {
 const DEBRIS_LIFETIME: float = 14.0
 ## Oldest debris is recycled past this many bodies.
 const MAX_DEBRIS: int = 4
-## Piece that falls off once health reaches each threshold.
+## Pieces that can fall off. Each one keeps its own health: impacts wear down
+## the parts near the hit, and a piece only drops when its own health is
+## nearly gone or a very hard blow lands right on it.
 const PARTS: Array[Dictionary] = [
-	{"id": "mirror_left", "threshold": 80.0},
-	{"id": "mirror_right", "threshold": 70.0},
-	{"id": "roof_item", "threshold": 60.0},
-	{"id": "bumper_front", "threshold": 40.0},
-	{"id": "exhaust", "threshold": 30.0},
-	{"id": "bumper_rear", "threshold": 20.0},
-	{"id": "door_left", "threshold": 80.0},
-	{"id": "door_right", "threshold": 70.0},
-	{"id": "hood", "threshold": 60.0},
-	{"id": "trunk", "threshold": 40.0},
+	{"id": "mirror_left"},
+	{"id": "mirror_right"},
+	{"id": "roof_item"},
+	{"id": "bumper_front"},
+	{"id": "exhaust"},
+	{"id": "bumper_rear"},
+	{"id": "door_left"},
+	{"id": "door_right"},
+	{"id": "hood"},
+	{"id": "trunk"},
 ]
+## Part health at or below which it tears loose.
+const PART_BREAK_HEALTH: float = 14.0
+## Impact weight that can rip a part off in one blow when it lands close.
+const PART_DIRECT_HIT: float = 0.9
+## Hit proximity (0 far .. 1 point blank) needed for that direct tear.
+const PART_DIRECT_REACH: float = 0.6
+## Distance over which an impact still wears a part down.
+const PART_REACH: float = 2.6
 ## Handling scales at zero health: weak engine, worn tires, capped top speed
 ## and a steady steering pull. The car still drives.
 const WRECK_POWER: float = 0.45
@@ -52,6 +62,7 @@ var car: DriveCar
 var parts: Array[Dictionary] = []
 
 var _broken: Array[String] = []
+var _part_health: Dictionary = {}
 var _debris: Array[Dictionary] = []
 var _hit_cooldown: float = 0.0
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -75,8 +86,18 @@ func setup(target: DriveCar) -> void:
 	health = MAX_HEALTH
 	_hit_cooldown = 0.0
 	_broken.clear()
+	_reset_part_health()
+	_refresh_hull()
+	if model != null and model.has_signal("body_rebuilt") and not model.is_connected("body_rebuilt", _refresh_hull):
+		model.connect("body_rebuilt", _refresh_hull)
 	_apply_handling()
 	health_changed.emit(health)
+
+
+func _reset_part_health() -> void:
+	_part_health.clear()
+	for entry: Dictionary in parts:
+		_part_health[str(entry["id"])] = MAX_HEALTH
 
 
 func damage_ratio() -> float:
@@ -100,13 +121,14 @@ func debris_count() -> int:
 ## Converts one car impact into damage. Soft hits are ignored, a single hit
 ## never costs more than MAX_HIT_DAMAGE and health floors at zero.
 func apply_hit(strength: float, position: Vector3, kind: String) -> void:
-	if strength < MIN_HIT or health <= 0.0 or _hit_cooldown > 0.0:
+	if strength < MIN_HIT or _hit_cooldown > 0.0:
 		return
 	_hit_cooldown = HIT_COOLDOWN
 	var weight: float = clampf((strength - MIN_HIT) / maxf(HEAVY_HIT - MIN_HIT, 1.0), 0.0, 1.0)
 	var amount: float = clampf(lerpf(MIN_HIT_DAMAGE, MAX_HIT_DAMAGE, weight) * float(KIND_DAMAGE.get(kind, 1.0)), 0.0, MAX_HIT_DAMAGE)
 	_dent(position, clampf(weight, 0.2, 1.0))
-	_set_health(health - amount, position)
+	_wear_parts(position, weight, amount)
+	_set_health(health - amount)
 
 
 ## Restores full health, puts every part back and clears the debris.
@@ -114,6 +136,7 @@ func repair() -> void:
 	health = MAX_HEALTH
 	_hit_cooldown = 0.0
 	_broken.clear()
+	_reset_part_health()
 	cleanup()
 	if car != null:
 		var model: Node = car.get_node_or_null("Model")
@@ -142,15 +165,65 @@ func _process(delta: float) -> void:
 		index -= 1
 
 
-func _set_health(value: float, origin: Vector3) -> void:
-	var previous: float = health
+func _set_health(value: float) -> void:
 	health = clampf(value, 0.0, MAX_HEALTH)
-	for entry: Dictionary in parts:
-		var threshold: float = float(entry["threshold"])
-		if previous > threshold and health <= threshold:
-			_detach(str(entry["id"]), origin)
 	_apply_handling()
 	health_changed.emit(health)
+
+
+## Wears down every part near the impact; a part that runs out of health or
+## takes a very hard direct blow tears off.
+func _wear_parts(at: Vector3, weight: float, amount: float) -> void:
+	if car == null:
+		return
+	var model: Node = car.get_node_or_null("Model")
+	for entry: Dictionary in parts:
+		var id: String = str(entry["id"])
+		if _broken.has(id):
+			continue
+		var reach: float = _part_reach(model, id, at)
+		var part_hp: float = float(_part_health.get(id, MAX_HEALTH)) - amount * (0.3 + 0.9 * reach)
+		_part_health[id] = maxf(part_hp, 0.0)
+		if part_hp <= PART_BREAK_HEALTH or (weight >= PART_DIRECT_HIT and reach >= PART_DIRECT_REACH):
+			_detach(id, at)
+
+
+func _part_reach(model: Node, id: String, at: Vector3) -> float:
+	var center: Vector3 = car.global_position
+	if model != null and model.has_method("part_center"):
+		var local_center: Vector3 = model.call("part_center", id)
+		center = (model as Node3D).global_transform * local_center if model is Node3D else center + local_center
+	var dist: float = Vector2(at.x - center.x, at.z - center.z).length()
+	return clampf(1.0 - dist / PART_REACH, 0.0, 1.0)
+
+
+## Rebuilds the car's closed collision shell from the model bounds: the lower
+## body box plus the cabin box up to the roof.
+func _refresh_hull() -> void:
+	if car == null:
+		return
+	var model: Node = car.get_node_or_null("Model")
+	if model == null or not model.has_method("collision_hull"):
+		return
+	var boxes: Array = model.call("collision_hull") as Array
+	if boxes.is_empty():
+		return
+	for i: int in range(boxes.size()):
+		var node: CollisionShape3D = null
+		if i == 0:
+			node = car.get_node_or_null("CollisionShape3D") as CollisionShape3D
+		else:
+			node = car.get_node_or_null("HullCabin") as CollisionShape3D
+		if node == null:
+			node = CollisionShape3D.new()
+			node.name = "CollisionShape3D" if i == 0 else "HullCabin"
+			car.add_child(node)
+		var entry: Dictionary = boxes[i] as Dictionary
+		var shape: BoxShape3D = BoxShape3D.new()
+		shape.size = entry["size"] as Vector3
+		node.shape = shape
+		node.position = entry["center"] as Vector3
+		node.disabled = false
 
 
 func _dent(at: Vector3, strength: float) -> void:
