@@ -15,6 +15,12 @@ var atmosphere_profile: String = ""
 var car_style: String = "coupe"
 var map_id: String = "open"
 var best_drift: int = 0
+var best_speed: int = 0
+## Garage tuning: paint id, engine map (0 econ, 1 normal, 2 sport) and turbo
+## level (0..2). Applied to the car and saved between sessions.
+var tuning_paint: int = -1
+var tuning_engine: int = 1
+var tuning_turbo: int = 1
 var _world_dirty: bool = false
 
 
@@ -36,6 +42,10 @@ func load_settings() -> void:
 	volume = clampf(float(config.get_value("audio", "volume", volume)), 0.0, 1.0)
 	camera_index = int(config.get_value("game", "camera_index", camera_index))
 	best_drift = int(config.get_value("game", "best_drift", best_drift))
+	best_speed = int(config.get_value("game", "best_speed", best_speed))
+	tuning_paint = int(config.get_value("tuning", "paint", tuning_paint))
+	tuning_engine = clampi(int(config.get_value("tuning", "engine", tuning_engine)), 0, 2)
+	tuning_turbo = clampi(int(config.get_value("tuning", "turbo", tuning_turbo)), 0, 2)
 	if not _is_headless():
 		region_id = str(config.get_value("world", "region_id", region_id))
 		weather_preset = str(config.get_value("world", "weather_preset", weather_preset))
@@ -51,6 +61,10 @@ func save_settings() -> void:
 	config.set_value("audio", "volume", volume)
 	config.set_value("game", "camera_index", camera_index)
 	config.set_value("game", "best_drift", best_drift)
+	config.set_value("game", "best_speed", best_speed)
+	config.set_value("tuning", "paint", tuning_paint)
+	config.set_value("tuning", "engine", tuning_engine)
+	config.set_value("tuning", "turbo", tuning_turbo)
 	if _world_dirty or not _is_headless():
 		config.set_value("world", "region_id", region_id)
 		config.set_value("world", "weather_preset", weather_preset)
@@ -98,6 +112,26 @@ func set_car_style(id: String) -> void:
 		return
 	car_style = wanted
 	_world_dirty = true
+	save_settings()
+	changed.emit()
+
+
+func set_best_speed(value: int) -> void:
+	if value <= best_speed:
+		return
+	best_speed = value
+	save_settings()
+
+
+func set_tuning(paint: int, engine: int, turbo: int) -> void:
+	var new_paint: int = paint
+	var new_engine: int = clampi(engine, 0, 2)
+	var new_turbo: int = clampi(turbo, 0, 2)
+	if new_paint == tuning_paint and new_engine == tuning_engine and new_turbo == tuning_turbo:
+		return
+	tuning_paint = new_paint
+	tuning_engine = new_engine
+	tuning_turbo = new_turbo
 	save_settings()
 	changed.emit()
 

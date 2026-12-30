@@ -7,8 +7,21 @@ uma estrada que **não termina**, com trânsito leve, sem disputa, sem contratos
 sem progressão. Bater forte quebra o carro, mas **R** conserta e devolve à pista.
 Deslizar de lado rende pontos de deslize, sem punição.
 
-## O que há no jogo (0.7.0)
+## O que há no jogo (0.8.0)
 
+- **Trânsito contínuo e sem sustos**: carro ultrapassado sai de vista e volta à
+  frente a 430 m com fade de 1,1 s; quem está à frente mantém o cruzeiro base
+  (você alcança), quem está atrás acelera para acompanhar. A **Rodovia lotada**
+  tem 14 carros em duas faixas e um aviso no HUD confirma o mapa escolhido.
+- **Oficinas na estrada**: a cada ~1,6 km aparece um posto de serviço (pátio,
+  cobertura, elevador e placa); parar no pátio com o carro conserta tudo com
+  aviso e cooldown de 25 s.
+- **Garagem / tunagem** no menu de pausa: tinta (6 cores ou original), motor
+  (Econômico / Normal / Esportivo) e turbo (Leve / Padrão / Alto), salvos em
+  `Settings` e aplicados na hora na física e no turbo.
+- **Pontos por velocidade**: acima de 95 km/h sustentados um combo de velocidade
+  sobe com o tempo e com o excedente de velocidade, banca depois de 1 s abaixo
+  do limiar, aparece no HUD e tem recorde próprio salvo.
 - **Trânsito vivo**: o cruzeiro acompanha a velocidade do jogador (82%), quem
   fica para trás acelera para alcançar e ninguém nasce na frente da câmera; a
   **Rodovia lotada** tem 14 carros em duas faixas (16 vagas de tráfego), pista

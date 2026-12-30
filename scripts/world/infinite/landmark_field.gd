@@ -8,6 +8,9 @@ extends RefCounted
 const SPACING: float = 720.0
 const JITTER: float = 140.0
 const SITE_RADIUS: float = 52.0
+## Repair shops along the road (one every ~1.6 km, alternating sides).
+const SERVICE_SPACING: float = 1650.0
+const SERVICE_RADIUS: float = 15.0
 const WINDOW_COLOR: Color = Color(0.72, 0.82, 0.9, 0.45)
 
 var road: InfiniteRoadField = InfiniteRoadField.new()
@@ -39,6 +42,26 @@ func near_site(x: float, z: float) -> bool:
 
 ## Builds every landmark that belongs to the chunk spanning `chunk_min` with
 ## `chunk_size`, returning the collision boxes (world space) it created.
+func service_z(index: int) -> float:
+	return float(index) * SERVICE_SPACING + 420.0
+
+
+func service_side(index: int) -> float:
+	return 1.0 if posmod(index, 2) == 0 else -1.0
+
+
+## World position of the service bay for a shop index (pad centre + road axes).
+func service_point(index: int) -> Dictionary:
+	var z: float = service_z(index)
+	var point: Dictionary = road.road_point(z)
+	var pos: Vector3 = point["pos"] as Vector3
+	var right: Vector3 = point["right"] as Vector3
+	var tangent: Vector3 = point["tangent"] as Vector3
+	var side: float = service_side(index)
+	var center: Vector3 = pos + right * side * (InfiniteRoadField.ROAD_HALF + 11.0) + tangent * 2.0
+	return {"pos": center, "road_pos": pos, "right": right, "tangent": tangent, "side": side, "z": z}
+
+
 func build_chunk(root: Node3D, chunk_min: Vector2, chunk_size: float, height_fn: Callable, landmark_material: Material) -> Array[AABB]:
 	var center_z: float = chunk_min.y + chunk_size * 0.5
 	var first: int = int(floor((center_z - SITE_RADIUS) / SPACING)) - 1
@@ -49,6 +72,13 @@ func build_chunk(root: Node3D, chunk_min: Vector2, chunk_size: float, height_fn:
 		if z < chunk_min.y - 20.0 or z > chunk_min.y + chunk_size + 20.0:
 			continue
 		_build_site(root, index, z, chunk_min.x, chunk_min.x + chunk_size, chunk_min.y, chunk_min.y + chunk_size, height_fn, landmark_material, boxes)
+	var first_service: int = int(floor((center_z - SERVICE_RADIUS) / SERVICE_SPACING)) - 1
+	var last_service: int = int(ceil((center_z + SERVICE_RADIUS) / SERVICE_SPACING)) + 1
+	for index: int in range(first_service, last_service + 1):
+		var z2: float = service_z(index)
+		if z2 < chunk_min.y - 20.0 or z2 > chunk_min.y + chunk_size + 20.0:
+			continue
+		_build_service(root, index, chunk_min.x, chunk_min.x + chunk_size, chunk_min.y, chunk_min.y + chunk_size, height_fn, landmark_material, boxes)
 	return boxes
 
 
@@ -93,6 +123,50 @@ func _build_site(root: Node3D, index: int, z: float, x_min: float, x_max: float,
 		if landmark_material != null:
 			node.material_override = landmark_material
 		root.add_child(node)
+
+
+func _build_service(root: Node3D, index: int, x_min: float, x_max: float, z_min: float, z_max: float, height_fn: Callable, landmark_material: Material, boxes: Array[AABB]) -> void:
+	var info: Dictionary = service_point(index)
+	var center: Vector3 = info["pos"] as Vector3
+	if center.x < x_min - 16.0 or center.x > x_max + 16.0 or center.z < z_min - 16.0 or center.z > z_max + 16.0:
+		return
+	var right: Vector3 = info["right"] as Vector3
+	var tangent: Vector3 = info["tangent"] as Vector3
+	var side: float = float(info["side"])
+	var yaw: float = atan2(tangent.x, tangent.z)
+	var ground: float = _base_height(height_fn, center, Vector2(8.0, 6.0))
+	var base: Vector3 = Vector3(center.x, ground, center.z)
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Tarmac pad the car drives onto to get repaired.
+	_box(st, base + Vector3(0.0, 0.04, 0.0), Vector3(13.0, 0.08, 9.0), yaw, Color("4a4f55"))
+	_box(st, base + Vector3(0.0, 0.11, 0.0), Vector3(9.0, 0.06, 5.6), yaw, Color("5a6068"))
+	# Canopy on four posts, back wall with a roller door, lift frame and sign.
+	var basis: Basis = Basis(Vector3.UP, yaw)
+	for px: float in [-4.6, 4.6]:
+		for pz: float in [-3.0, 3.0]:
+			_box(st, base + basis * Vector3(px, 2.2, pz), Vector3(0.3, 4.4, 0.3), yaw, Color("8b9198"))
+	_box(st, base + basis * Vector3(0.0, 4.6, 0.0), Vector3(11.4, 0.32, 8.4), yaw, Color("c8452f"))
+	_box(st, base + basis * Vector3(0.0, 4.82, 0.0), Vector3(11.6, 0.12, 8.6), yaw, Color("f2efe6"))
+	var back: Vector3 = base + basis * Vector3(0.0, 0.0, -3.6)
+	_box(st, back + Vector3(0.0, 2.0, 0.0), Vector3(8.4, 4.0, 0.28), yaw, Color("d9d3c5"))
+	_box(st, back + basis * Vector3(0.0, 1.6, 0.18), Vector3(4.2, 3.0, 0.1), yaw, Color("7d858c"))
+	for lx: float in [-1.1, 1.1]:
+		_box(st, base + basis * Vector3(lx, 0.9, 0.2), Vector3(0.22, 1.5, 0.22), yaw, Color("f0b429"))
+	_box(st, base + basis * Vector3(0.0, 1.72, 0.2), Vector3(2.4, 0.18, 0.3), yaw, Color("f0b429"))
+	var sign_spot: Vector3 = base + basis * Vector3(side * 6.6, 0.0, 3.6)
+	_box(st, sign_spot + Vector3(0.0, 1.5, 0.0), Vector3(0.16, 3.0, 0.16), yaw, Color("5a5f66"))
+	_box(st, sign_spot + Vector3(0.0, 3.2, 0.0), Vector3(1.6, 1.0, 0.12), yaw, Color("2f7fb8"))
+	_box(st, sign_spot + Vector3(0.0, 3.2, 0.09), Vector3(0.9, 0.16, 0.05), yaw, Color("f6f3ea"))
+	_box(st, sign_spot + Vector3(0.0, 3.05, 0.09), Vector3(0.9, 0.16, 0.05), yaw, Color("f6f3ea"))
+	if st.get_aabb().size.length() > 0.0:
+		var node: MeshInstance3D = MeshInstance3D.new()
+		node.name = "ServiceShop"
+		node.mesh = st.commit()
+		if landmark_material != null:
+			node.material_override = landmark_material
+		root.add_child(node)
+	boxes.append(AABB(back - Vector3(4.2, 0.2, 0.3), Vector3(8.4, 4.2, 0.6)))
 
 
 func _palette(biome: String) -> Dictionary:

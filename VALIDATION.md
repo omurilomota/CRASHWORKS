@@ -1,9 +1,9 @@
-# VALIDATION — OPEN DRIVE 0.7.1
+# VALIDATION — OPEN DRIVE 0.8.0
 
 Ambiente da validação: Windows x86_64, Godot **4.8.stable.official.6b1d9928d**,
 templates Web 4.8 instalados, Node 24, Chrome instalado, Python 3.14.
 
-## O que foi executado (rodada final, 0.7.1)
+## O que foi executado (rodada final, 0.8.0)
 
 | Verificação | Comando | Resultado |
 | --- | --- | --- |
@@ -26,14 +26,16 @@ templates Web 4.8 instalados, Node 24, Chrome instalado, Python 3.14.
 | Deslize (combo, multiplicador, banco, recorde, HUD) | `test/drift_runner.tscn` | `DRIFT_FAILURES=0` (24 checks) |
 | Pesquisa do mundo infinito (bench headless) | `test/bench_infinite_headless.tscn` | `INFINITE_BENCH_FAILURES=0` (45 checks) |
 | Bench em janela do mundo infinito | `godot --path . --resolution 1280x720 test/bench_infinite_window.tscn` | `BENCH_FAILURES=0` — 100 FPS, 49 draws (7×7), 37 draws em streaming, 6,2 µs/raycast, pior frame de trabalho 6,30 ms |
-| Desempenho em janela real (1280×720, jogo completo) | `godot --path . --resolution 1280x720 test/perf_runner.tscn` | `PERF_FAILURES=0` — 100,5 FPS, máx. 466 draw calls (orçamento 470), 940 objetos, 11 corpos ativos, física média 0,63 ms |
+| Desempenho em janela real (1280×720, jogo completo) | `godot --path . --resolution 1280x720 test/perf_runner.tscn` | `PERF_FAILURES=0` — 101,4 FPS, máx. 494 draw calls (orçamento 510: 6 carros de trânsito visíveis), 902 objetos, 11 corpos ativos, física média 0,70 ms |
 | Marcos, vilas e fazendas (layout, bioma, colisão, janelas, determinismo) | `test/landmark_runner.tscn` | `LANDMARK_FAILURES=0` (11 checks) |
 | Turbo e sensação de direção (rampas de pedal, boost, barra, câmbio, retorno ao centro) | `test/boost_runner.tscn` | `BOOST_FAILURES=0` (10 checks) |
 | Mapas (presets, menu, persistência) | `test/map_runner.tscn` | `MAP_FAILURES=0` (11 checks) |
 | Câmera com o mouse (giro, retorno, zoom, capô) | `test/chase_camera_runner.tscn` | `CAMERA_MOUSE_FAILURES=0` (10 checks) |
+| Fluxo de trânsito (carros à frente, reentrada com fade, rodovia) | `test/traffic_flow_runner.tscn` | `TRAFFIC_FLOW_FAILURES=0` (6 checks) |
+| Oficina, tunagem e pontos por velocidade | `test/garage_runner.tscn` | `GARAGE_FAILURES=0` (11 checks) |
 | Rodovia em janela (faixas, trânsito, HUD) | `test/capture_runner.tscn -- --map=highway` | 71–78 FPS, 418–438 draws, 24 corpos ativos (14 carros + props) |
 | Capturas em janela real | `test/capture_runner.tscn -- --out=...` | open: 74 FPS, 367 draws; dirt: 36 FPS, 284 draws (pista de terra sem faixas); highway: 51 FPS, 391 draws (pista larga, 12 carros) |
-| Checagens estáticas | `python tools/validate.py` | `VALIDATE_FAILURES=0 (checks=192)` |
+| Checagens estáticas | `python tools/validate.py` | `VALIDATE_FAILURES=0 (checks=199)` |
 | Export Web release | `--export-release "Web" build/index.html` | `index.pck` (~911 KB), `index.wasm` (~30,5 MB) |
 | Navegador real | Chrome headless + CDP (`web_check.mjs`) contra `tools/serve_web.py` | WebGL2 Compatibility; 0 exceções; menu (4 seletores), direção, câmera, resize 900×600, pausa e reset |
 | Export Windows | `--export-release "Windows Desktop" build/windows/open_drive.exe` | executável único (~100 MB) gerado |
@@ -113,6 +115,21 @@ combo soma sem repetir o aviso de recorde; colisão encurta a janela de graça.
   apagam de dia (0), pior construção de chunk < 12 ms.
 - **Draw calls**: 343 (0.4.0) → 423 com carros detalhados, HUD de painel e
   marcos; orçamento do `perf_runner` subiu de 420 para 440, ainda a 100 FPS.
+
+### Números da 0.8.0 (trânsito, oficina, garagem, velocidade)
+
+- **Trânsito**: `SPAWN_AHEAD` 430 m com fade de 1,1 s e `RECYCLE_BEHIND` 60 m;
+  no teste de fluxo a 90 km/h sempre há ao menos um carro entre 10 e 700 m à
+  frente, a reentrada mais próxima medida foi a 435 m e a rodovia carrega 14
+  carros em 2 faixas (`traffic_flow_runner`).
+- **Velocidade**: 5 s a 130 km/h rendem ~1000 pontos com o multiplicador
+  chegando a ~3,1; cair abaixo de 95 km/h banca depois de 1 s e grava o recorde
+  em `Settings.best_speed`.
+- **Tunagem**: Esportivo = 1,14× torque e 1,08× velocidade máxima; Econômico =
+  0,88× / 0,86×; turbo Alto = 1,35× o impulso, Leve = 0,75×; tinta entre 6 cores
+  ou original, aplicada via `set_paint_color`.
+- **Oficina**: posto a cada 1,65 km (z = 420 + n·1650), pátio de 13×9 m; carro
+  parado dentro de 7 m do centro com saúde 78,4 volta a 100 e mostra o aviso.
 
 ### Hotfix 0.7.1 (orientação e câmera)
 

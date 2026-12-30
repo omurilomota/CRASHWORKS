@@ -46,6 +46,10 @@ const ASSIST_SLIDE_START: float = 1.2
 const ASSIST_STEER_MAX: float = 0.34
 ## Boost: Short bursts of extra torque and top speed, refilled when idle.
 const BOOST_TORQUE: float = 0.62
+## Garage tuning multipliers (1.0 = stock); set with set_tuning().
+const ENGINE_POWER: Array[float] = [0.88, 1.0, 1.14]
+const ENGINE_TOP: Array[float] = [0.86, 1.0, 1.08]
+const TURBO_BOOST: Array[float] = [0.75, 1.0, 1.35]
 const BOOST_TOP_SPEED: float = 1.14
 const BOOST_DRAIN: float = 0.30
 const BOOST_REFILL: float = 0.16
@@ -105,6 +109,9 @@ var damage_grip_scale: float = 1.0
 var damage_front_grip: float = 1.0
 var damage_steer_pull: float = 0.0
 var damage_speed_cap: float = 1.0
+var tuning_power: float = 1.0
+var tuning_top: float = 1.0
+var tuning_boost: float = 1.0
 
 var steer_angle: float = 0.0
 var wheel_grounded: Array[bool] = [false, false, false, false]
@@ -355,12 +362,12 @@ func _drive_step(delta: float) -> void:
 		var long_force: float = 0.0
 		if _is_driven(i):
 			if throttle_pedal > 0.01 and not handbrake:
-				var boost_scale: float = (1.0 + BOOST_TORQUE) if boost_active else 1.0
-				var top: float = top_speed * damage_speed_cap * (BOOST_TOP_SPEED if boost_active else 1.0)
+				var boost_scale: float = (1.0 + BOOST_TORQUE * tuning_boost) if boost_active else 1.0
+				var top: float = top_speed * damage_speed_cap * tuning_top * (BOOST_TOP_SPEED if boost_active else 1.0)
 				var speed_ratio: float = clampf(vlong / maxf(top, 1.0), 0.0, 1.0)
-				long_force += throttle_pedal * drive_force * damage_power_scale * boost_scale * 0.5 * clampf(1.0 - speed_ratio * 0.94, 0.10, 1.0)
+				long_force += throttle_pedal * drive_force * damage_power_scale * tuning_power * boost_scale * 0.5 * clampf(1.0 - speed_ratio * 0.94, 0.10, 1.0)
 			elif drive_input < -0.01 and vlong > -13.0:
-				long_force += drive_input * reverse_force * damage_power_scale * 0.5
+				long_force += drive_input * reverse_force * damage_power_scale * tuning_power * 0.5
 		var brake_hold: float = clampf(vlong * BRAKE_HOLD_RATE, -1.0, 1.0)
 		if brake_pedal > 0.01:
 			var brake_share: float = 0.28 if _is_front(i) else 0.22
@@ -442,6 +449,15 @@ func _update_model(delta: float) -> void:
 			wheel_roll[i] = fposmod(wheel_roll[i] + (v_fwd / wheel_radius) * delta, TAU)
 	if _model != null and _model.has_method("apply_wheels"):
 		_model.call("apply_wheels", steer_angle, wheel_roll, wheel_grounded, wheel_compression)
+
+
+## Applies the garage tuning: engine map and turbo level (0..2 each).
+func set_tuning(engine_level: int, turbo_level: int) -> void:
+	var e: int = clampi(engine_level, 0, ENGINE_POWER.size() - 1)
+	var t: int = clampi(turbo_level, 0, TURBO_BOOST.size() - 1)
+	tuning_power = float(ENGINE_POWER[e])
+	tuning_top = float(ENGINE_TOP[e])
+	tuning_boost = float(TURBO_BOOST[t])
 
 
 func set_damage_state(power_scale: float, grip_scale: float, steer_pull: float, speed_cap: float, front_grip: float = 1.0) -> void:

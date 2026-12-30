@@ -25,6 +25,9 @@ static var _resume_atmosphere: String = ""
 var traffic: DriveTraffic
 var drift: DriftScore
 var paused: bool = false
+var speed_score: SpeedScore
+var _service_cooldown: float = 0.0
+const PAINT_OPTIONS: Array[String] = ["e0653f", "3f7f86", "e2b04a", "b8bcbf", "2f3438", "b23a48"]
 var _in_puddle: bool = false
 var _brake_lights_on: bool = false
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -51,6 +54,11 @@ func _ready() -> void:
 	drift.name = "DriftScore"
 	add_child(drift)
 	drift.banked.connect(_on_drift_banked)
+	speed_score = SpeedScore.new()
+	speed_score.name = "SpeedScore"
+	add_child(speed_score)
+	speed_score.banked.connect(_on_speed_banked)
+	_apply_tuning()
 	traffic = DriveTraffic.new()
 	traffic.name = "Traffic"
 	add_child(traffic)
@@ -74,6 +82,7 @@ func _ready() -> void:
 	pause_menu.restart_requested.connect(_on_pause_restart)
 	pause_menu.restore_requested.connect(_on_pause_restore)
 	pause_menu.sound_toggled.connect(toggle_mute)
+	pause_menu.tuning_step.connect(_on_tuning_step)
 	pause_menu.volume_changed.connect(func(value: float) -> void: Settings.set_volume(value))
 	start_menu.start_requested.connect(_on_start_requested)
 	if _skip_menu:
@@ -190,10 +199,13 @@ func _process(delta: float) -> void:
 		car.current_gear
 	)
 	drift.update_state(car, delta)
+	speed_score.update_state(car, delta)
+	_check_service(delta)
 	hud.set_speed(car.speed_kmh())
 	hud.set_race(car.rpm_ratio, car.current_gear, car.speed_kmh(), car.boost_amount, car.boost_active)
 	hud.set_damage(damage.health)
 	hud.set_drift(drift.active, drift.pending, drift.multiplier)
+	hud.set_speed_combo(speed_score.active, speed_score.pending, speed_score.multiplier)
 	_update_puddle_sound()
 
 
@@ -386,6 +398,8 @@ func _on_pause_restore() -> void:
 func reset_to_road() -> void:
 	if drift != null:
 		drift.bank_now()
+	if speed_score != null:
+		speed_score.bank_now()
 	var was_damaged: bool = damage.damage_ratio() > 0.0
 	var target: Transform3D = world.reset_transform(car.global_position)
 	car.reset_to(target)
@@ -400,6 +414,8 @@ func reset_to_road() -> void:
 func restart_at_start() -> void:
 	if drift != null:
 		drift.bank_now()
+	if speed_score != null:
+		speed_score.bank_now()
 	car.reset_to(world.spawn_transform())
 	damage.repair()
 	if traffic != null:
@@ -422,6 +438,8 @@ func _on_part_broken(part_id: String) -> void:
 func _on_car_collided(strength: float, world_position: Vector3, kind: String) -> void:
 	if drift != null:
 		drift.on_collision(strength)
+	if speed_score != null:
+		speed_score.on_collision(strength)
 	if strength < 140.0:
 		return
 	damage.apply_hit(strength, world_position, kind)
@@ -433,6 +451,58 @@ func _on_car_collided(strength: float, world_position: Vector3, kind: String) ->
 		AudioManager.play_sfx(sound, -10.0 + amount * 12.0, _rng.randf_range(0.9, 1.18))
 	else:
 		AudioManager.play_sfx("thud", -8.0 + amount * 12.0, _rng.randf_range(0.88, 1.1))
+
+
+func _on_speed_banked(points: int, _best: int, _is_record: bool) -> void:
+	hud.show_toast(L10n.t("toast_speed_banked") % points)
+
+
+func _apply_tuning() -> void:
+	if car == null:
+		return
+	car.set_tuning(Settings.tuning_engine, Settings.tuning_turbo)
+	var model: CarModel = car.get_node_or_null("Model") as CarModel
+	if model == null:
+		return
+	var paint_index: int = Settings.tuning_paint
+	if paint_index >= 0 and paint_index < PAINT_OPTIONS.size():
+		model.set_paint_color(Color(PAINT_OPTIONS[paint_index]))
+	else:
+		model.set_paint_color(Color("e0653f"))
+
+
+func _on_tuning_step(kind: String) -> void:
+	if kind == "paint":
+		var next: int = Settings.tuning_paint + 1
+		if next >= PAINT_OPTIONS.size():
+			next = -1
+		Settings.set_tuning(next, Settings.tuning_engine, Settings.tuning_turbo)
+	elif kind == "engine":
+		Settings.set_tuning(Settings.tuning_paint, (Settings.tuning_engine + 1) % 3, Settings.tuning_turbo)
+	elif kind == "turbo":
+		Settings.set_tuning(Settings.tuning_paint, Settings.tuning_engine, (Settings.tuning_turbo + 1) % 3)
+	_apply_tuning()
+	pause_menu.refresh_tuning()
+	AudioManager.play_ui()
+
+
+## Roadside service bay: rolling into a shop pad repairs the car.
+func _check_service(delta: float) -> void:
+	_service_cooldown = maxf(0.0, _service_cooldown - delta)
+	if _service_cooldown > 0.0 or damage.health >= DriveDamage.MAX_HEALTH - 0.1:
+		return
+	if car.speed_kmh() > 8.0:
+		return
+	var info: Dictionary = world.infinite.nearest_road(car.global_position)
+	var z: float = float(info["z"])
+	var index: int = int(round((z - 420.0) / InfiniteLandmarkField.SERVICE_SPACING))
+	var site: Dictionary = world.infinite.landmarks.service_point(index)
+	var center: Vector3 = site["pos"] as Vector3
+	if Vector2(car.global_position.x - center.x, car.global_position.z - center.z).length() < 7.0:
+		damage.repair()
+		_service_cooldown = 25.0
+		hud.show_toast(L10n.t("toast_serviced"))
+		AudioManager.play_ui()
 
 
 func _on_drift_banked(points: int, best: int, is_record: bool) -> void:

@@ -8,11 +8,15 @@ signal restart_requested
 signal restore_requested
 signal sound_toggled
 signal volume_changed(value: float)
+signal tuning_step(kind: String)
 
 var _panel: PanelContainer
 var _sound_button: Button
 var _volume: HSlider
 var _first_button: Button
+var _paint_button: Button
+var _engine_button: Button
+var _turbo_button: Button
 
 
 func _ready() -> void:
@@ -79,6 +83,13 @@ func _build() -> void:
 	box.add_child(_menu_button(L10n.t("pause_reset_road"), func() -> void: reset_road_requested.emit()))
 	box.add_child(_menu_button(L10n.t("pause_restart"), func() -> void: restart_requested.emit()))
 	box.add_child(_menu_button(L10n.t("pause_restore"), func() -> void: restore_requested.emit()))
+	_paint_button = _menu_button(L10n.t("tuning_paint"), func() -> void: tuning_step.emit("paint"))
+	_engine_button = _menu_button(L10n.t("tuning_engine"), func() -> void: tuning_step.emit("engine"))
+	_turbo_button = _menu_button(L10n.t("tuning_turbo"), func() -> void: tuning_step.emit("turbo"))
+	box.add_child(_paint_button)
+	box.add_child(_engine_button)
+	box.add_child(_turbo_button)
+	refresh_tuning()
 	_sound_button = _menu_button(L10n.t("pause_sound"), func() -> void: sound_toggled.emit())
 	box.add_child(_sound_button)
 	var volume_row: HBoxContainer = HBoxContainer.new()
@@ -119,7 +130,19 @@ func _menu_button(text_value: String, callback: Callable) -> Button:
 	return button
 
 
+## Refreshes the tuning rows from Settings (paint, engine map, turbo level).
+func refresh_tuning() -> void:
+	if _paint_button == null:
+		return
+	var paint_index: int = Settings.tuning_paint
+	var paint_key: String = "tuning_paint_stock" if paint_index < 0 else "tuning_paint_%d" % paint_index
+	_paint_button.text = "%s: %s" % [L10n.t("tuning_paint"), L10n.t(paint_key)]
+	_engine_button.text = "%s: %s" % [L10n.t("tuning_engine"), L10n.t("tuning_engine_%d" % Settings.tuning_engine)]
+	_turbo_button.text = "%s: %s" % [L10n.t("tuning_turbo"), L10n.t("tuning_turbo_%d" % Settings.tuning_turbo)]
+
+
 func open() -> void:
+	refresh_tuning()
 	visible = true
 	_volume.value = Settings.volume
 	if _first_button != null:

@@ -24,6 +24,8 @@ var touch_handbrake: bool = false
 var touch_boost: bool = false
 
 var _speed_label: Label
+var _speed_combo_label: Label
+var _speed_combo_key: String = ""
 var _unit_label: Label
 var _hint_label: Label
 var _toast_label: Label
@@ -55,6 +57,7 @@ func _ready() -> void:
 	_build_speed()
 	_build_damage()
 	_build_drift()
+	_build_speed_combo()
 	_build_race()
 	_build_buttons()
 	_build_toast()
@@ -145,6 +148,35 @@ func _build_drift() -> void:
 	_place(_drift_label, 0.5, 1.0, 0.5, 1.0, -220.0, -186.0, 220.0, -140.0)
 	_drift_label.visible = false
 	add_child(_drift_label)
+
+
+func _build_speed_combo() -> void:
+	_speed_combo_label = _label("", 24, Color(0.66, 0.9, 1.0))
+	_speed_combo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_speed_combo_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_place(_speed_combo_label, 0.5, 1.0, 0.5, 1.0, -220.0, -228.0, 220.0, -186.0)
+	_speed_combo_label.visible = false
+	add_child(_speed_combo_label)
+
+
+func set_speed_combo(is_active: bool, pending_points: float, multiplier: float) -> void:
+	if _speed_combo_label == null:
+		return
+	if not is_active or pending_points < 1.0:
+		if _speed_combo_label.visible:
+			_speed_combo_label.visible = false
+			_speed_combo_key = ""
+		return
+	var key: String = "%s %d x%.1f" % [L10n.t("hud_speed_combo"), int(round(pending_points)), multiplier]
+	if key == _speed_combo_key:
+		return
+	_speed_combo_key = key
+	_speed_combo_label.text = key
+	_speed_combo_label.visible = true
+
+
+func speed_combo_text() -> String:
+	return _speed_combo_label.text if _speed_combo_label != null and _speed_combo_label.visible else ""
 
 
 func _build_race() -> void:
