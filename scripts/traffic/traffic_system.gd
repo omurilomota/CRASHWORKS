@@ -26,9 +26,14 @@ const HARD_BRAKING: float = 8.5
 const PLAYER_LANE_REACH: float = 2.2
 const START_GAP: float = 42.0
 const SPAWN_SPACING: float = 26.0
-const RECYCLE_BEHIND: float = 250.0
-const RECYCLE_AHEAD: float = 900.0
-const SPAWN_AHEAD: float = 900.0
+## A car this far behind the player is out of the chase view and re-enters far
+## ahead, keeping a steady stream of traffic in front.
+const RECYCLE_BEHIND: float = 60.0
+const RECYCLE_AHEAD: float = 1500.0
+## Recycled cars re-enter far ahead (well into the fog) and fade in over
+## FADE_TIME so nothing ever pops into view.
+const SPAWN_AHEAD: float = 430.0
+const FADE_TIME: float = 1.1
 const SPAWN_BEHIND: float = 300.0
 ## A car this far behind the player speeds up to catch up instead of being
 ## popped in ahead of the camera.
@@ -82,6 +87,7 @@ class TrafficCar:
 	var cruise: float = 0.0
 	var wheel_roll: float = 0.0
 	var lane: float = LANE_OFFSET
+	var fade: float = 0.0
 
 
 ## Spawns `count` cars on the loop, the first START_GAP ahead of the player.
@@ -173,10 +179,11 @@ func _physics_process(delta: float) -> void:
 				player_in_lane = true
 	for i: int in range(_cars.size()):
 		var car: TrafficCar = _cars[i]
-		# Traffic keeps pace with the player so there is always someone to catch
-		# or be caught; cars far behind get a small boost to rejoin.
+		# Cars ahead cruise at their own speed so the player catches up to them;
+		# cars behind keep pace and get a boost to rejoin.
 		var target: float = car.cruise
-		if player_speed > 1.0:
+		var gap_ahead: float = car.progress - player_z
+		if gap_ahead < 20.0 and player_speed > 1.0:
 			target = clampf(maxf(car.cruise, player_speed * PACE_FACTOR), car.cruise, CATCH_UP_SPEED)
 		if player_z - car.progress > CATCH_UP_GAP:
 			target = clampf(maxf(target, player_speed + 2.5), car.cruise, CATCH_UP_SPEED)
@@ -194,6 +201,9 @@ func _physics_process(delta: float) -> void:
 			car.speed = maxf(target, car.speed - decel * delta)
 		car.progress += car.speed * delta
 		_recycle(car, player_z)
+		if car.fade > 0.0:
+			car.fade = maxf(0.0, car.fade - delta / FADE_TIME)
+			_apply_fade(car, car.fade)
 		car.wheel_roll = fposmod(car.wheel_roll + car.speed * delta / WHEEL_RADIUS, TAU)
 		for wheel: MeshInstance3D in car.wheels:
 			wheel.rotation.x = car.wheel_roll
@@ -205,12 +215,23 @@ func _physics_process(delta: float) -> void:
 ## traffic stays around without popping in front of the camera.
 func _recycle(car: TrafficCar, player_z: float) -> void:
 	if car.progress < player_z - RECYCLE_BEHIND:
-		car.progress = player_z - SPAWN_BEHIND - float(car.index) * SPAWN_SPACING
+		car.progress = player_z + SPAWN_AHEAD + float(car.index) * SPAWN_SPACING
 		car.speed = car.cruise
+		car.fade = 1.0
+		_apply_fade(car, 1.0)
 	elif car.progress > player_z + RECYCLE_AHEAD:
 		car.progress = player_z - SPAWN_BEHIND - float(car.index) * SPAWN_SPACING
 		car.speed = car.cruise
 	car.body.global_transform = _sample(car.progress, car.lane)
+
+
+## Translucent re-entry: 1 = fully faded out, 0 = solid.
+func _apply_fade(car: TrafficCar, amount: float) -> void:
+	if car.body == null:
+		return
+	for child: Node in car.body.get_children():
+		if child is GeometryInstance3D:
+			(child as GeometryInstance3D).transparency = clampf(amount, 0.0, 1.0)
 
 
 ## Speed that still allows stopping MIN_GAP behind an obstacle `gap` metres ahead.
