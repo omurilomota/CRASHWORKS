@@ -115,7 +115,7 @@ func _build_site(root: Node3D, index: int, z: float, x_min: float, x_max: float,
 		_windmill(st, feature_spot, yaw, height_fn, palette, boxes, x_min, x_max, z_min, z_max)
 	else:
 		_barn(st, feature_spot, yaw, height_fn, palette, boxes, x_min, x_max, z_min, z_max)
-	_fences(st, pos, right, tangent, side, count, palette)
+	_fences(st, pos, right, tangent, side, count, palette, height_fn)
 	if _body_tris > 0:
 		var node: MeshInstance3D = MeshInstance3D.new()
 		node.name = "Landmarks"
@@ -138,7 +138,9 @@ func _build_service(root: Node3D, index: int, x_min: float, x_max: float, z_min:
 	var base: Vector3 = Vector3(center.x, ground, center.z)
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# Tarmac pad the car drives onto to get repaired.
+	# Tarmac pad the car drives onto to get repaired, with a deep skirt so it
+	# never floats over a slope.
+	_box(st, base + Vector3(0.0, -1.6, 0.0), Vector3(13.1, 3.2, 9.1), yaw, Color("3b3f44"))
 	_box(st, base + Vector3(0.0, 0.04, 0.0), Vector3(13.0, 0.08, 9.0), yaw, Color("4a4f55"))
 	_box(st, base + Vector3(0.0, 0.11, 0.0), Vector3(9.0, 0.06, 5.6), yaw, Color("5a6068"))
 	# Canopy on four posts, back wall with a roller door, lift frame and sign.
@@ -296,7 +298,7 @@ func _windmill(st: SurfaceTool, spot: Vector3, yaw: float, height_fn: Callable, 
 	boxes.append(AABB(center + Vector3(-2.2, 0.0, -2.2), Vector3(4.4, 10.0, 4.4)))
 
 
-func _fences(st: SurfaceTool, pos: Vector3, right: Vector3, tangent: Vector3, side: float, count: int, palette: Dictionary) -> void:
+func _fences(st: SurfaceTool, pos: Vector3, right: Vector3, tangent: Vector3, side: float, count: int, palette: Dictionary, height_fn: Callable) -> void:
 	var length: float = float(count) * 15.0 + 12.0
 	var lateral: float = side * 12.5
 	var steps: int = int(length / 3.0)
@@ -305,13 +307,45 @@ func _fences(st: SurfaceTool, pos: Vector3, right: Vector3, tangent: Vector3, si
 	for i: int in range(steps + 1):
 		var dz: float = -length * 0.5 + float(i) * 3.0
 		var p: Vector3 = pos + tangent * dz + right * lateral
+		# Fence posts follow the ground instead of the road's height.
+		p.y = maxf(float(height_fn.call(p.x, p.z)), pos.y) - 0.35
 		var yaw: float = atan2(tangent.x, tangent.z)
 		if previous != Vector3.INF:
 			var mid: Vector3 = (previous + p) * 0.5
-			_box(st, mid + Vector3(0.0, 0.42, 0.0), Vector3(0.08, 0.10, 3.0), yaw, wood)
-			_box(st, mid + Vector3(0.0, 0.80, 0.0), Vector3(0.08, 0.10, 3.0), yaw, wood)
-		_box(st, p + Vector3(0.0, 0.55, 0.0), Vector3(0.14, 1.1, 0.14), yaw, wood)
+			var span: float = previous.distance_to(p) + 0.15
+			var tilt: Vector3 = p - previous
+			var pitch: float = -atan2(tilt.y, Vector2(tilt.x, tilt.z).length())
+			var rail_yaw: float = atan2(tilt.x, tilt.z)
+			_box_rot(st, mid + Vector3(0.0, 0.46, 0.0), Vector3(0.08, 0.10, span), rail_yaw, pitch, wood)
+			_box_rot(st, mid + Vector3(0.0, 0.84, 0.0), Vector3(0.08, 0.10, span), rail_yaw, pitch, wood)
+		_box(st, p + Vector3(0.0, 0.62, 0.0), Vector3(0.14, 1.15, 0.14), yaw, wood)
 		previous = p
+
+
+## Box with independent yaw and pitch (used for fence rails that follow slopes).
+func _box_rot(st: SurfaceTool, center: Vector3, size: Vector3, yaw: float, pitch: float, color: Color) -> void:
+	var basis: Basis = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch)
+	_box_basis(st, center, size, basis, color)
+
+
+func _box_basis(st: SurfaceTool, center: Vector3, size: Vector3, basis: Basis, color: Color) -> void:
+	var rx: Vector3 = basis.x * size.x * 0.5
+	var ry: Vector3 = basis.y * size.y * 0.5
+	var rz: Vector3 = basis.z * size.z * 0.5
+	var p000: Vector3 = center - rx - ry - rz
+	var p100: Vector3 = center + rx - ry - rz
+	var p110: Vector3 = center + rx + ry - rz
+	var p010: Vector3 = center - rx + ry - rz
+	var p001: Vector3 = center - rx - ry + rz
+	var p101: Vector3 = center + rx - ry + rz
+	var p111: Vector3 = center + rx + ry + rz
+	var p011: Vector3 = center - rx + ry + rz
+	_quad(st, p000, p010, p110, p100, color)
+	_quad(st, p001, p101, p111, p011, color)
+	_quad(st, p000, p100, p101, p001, color)
+	_quad(st, p010, p011, p111, p110, color)
+	_quad(st, p000, p001, p011, p010, color)
+	_quad(st, p100, p110, p111, p101, color)
 
 
 func _window(st: SurfaceTool, center: Vector3, yaw: float, size: Vector2) -> void:
