@@ -9,6 +9,10 @@ const MODES: Array[Dictionary] = [
 	{"id": "hood", "distance": 0.3, "height": 1.02, "look_height": 0.9, "fov": 69.0, "lag": 24.0},
 ]
 
+const MAX_TRAUMA: float = 0.8
+const TRAUMA_DECAY: float = 2.9
+const TRAUMA_FLOOR: float = 0.02
+
 var camera: Camera3D
 var target: DriveCar
 var mode_index: int = 0
@@ -72,8 +76,10 @@ func mode_id() -> String:
 	return str(MODES[mode_index]["id"])
 
 
+## Impacts replace the shake instead of stacking, so scraping or a string of
+## hits cannot keep the camera rattling after the car has settled.
 func add_trauma(amount: float) -> void:
-	trauma = clampf(trauma + amount, 0.0, 1.0)
+	trauma = clampf(maxf(trauma, amount), 0.0, MAX_TRAUMA)
 
 
 ## Mouse drag: orbit the camera around the car (pixels of mouse motion).
@@ -136,7 +142,9 @@ func _process(delta: float) -> void:
 	else:
 		_update_chase(delta, mode, speed, speed_kmh)
 
-	trauma = maxf(0.0, trauma - delta * 1.9)
+	trauma = maxf(0.0, trauma - delta * TRAUMA_DECAY)
+	if trauma < TRAUMA_FLOOR:
+		trauma = 0.0
 	var boost_push: float = 5.5 if target.boost_active else 0.0
 	current_fov = lerpf(current_fov, float(mode["fov"]) + clampf(speed_kmh / 130.0, 0.0, 1.0) * 8.5 + boost_push, 1.0 - exp(-3.5 * delta))
 	camera.fov = current_fov
@@ -209,9 +217,9 @@ func _apply_transform() -> void:
 	var offset: Vector3 = Vector3.ZERO
 	if shake_amount > 0.0005:
 		offset = Vector3(
-			sin(_clock * 53.0) * 0.16,
-			cos(_clock * 47.0) * 0.12,
-			sin(_clock * 31.0) * 0.08
+			sin(_clock * 53.0) * 0.12,
+			cos(_clock * 47.0) * 0.09,
+			sin(_clock * 31.0) * 0.05
 		) * shake_amount
 	camera.global_position = smooth_pos + offset
 	if camera.global_position.distance_squared_to(smooth_look) > 0.01:

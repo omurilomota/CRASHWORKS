@@ -34,18 +34,25 @@ const CONTACT_NORMAL_RATE: float = 24.0
 const BRAKE_HOLD_RATE: float = 9000.0
 const HANDBRAKE_BRAKE: float = 0.10
 const PARK_HOLD_RATE: float = 3800.0
-## Relaxed-realistic feel: shaped steering, pedals with ramps, engine braking
-## and a light countersteer assist while sliding.
-const STEER_INPUT_CURVE: float = 1.35
-const THROTTLE_RISE: float = 3.4
-const THROTTLE_FALL: float = 5.0
-const BRAKE_RISE: float = 6.5
-const BRAKE_FALL: float = 8.5
-const ENGINE_BRAKE_FORCE: float = 12.0
+## Relaxed-realistic feel: shaped steering, pedals with ramps, engine braking,
+## a soft self-centre and a light countersteer assist while sliding.
+const STEER_INPUT_CURVE: float = 1.5
+const STEER_RETURN_FACTOR: float = 1.12
+const THROTTLE_RISE: float = 2.6
+const THROTTLE_FALL: float = 3.4
+const BRAKE_RISE: float = 4.6
+const BRAKE_FALL: float = 5.6
+const ENGINE_BRAKE_FORCE: float = 14.0
 const ASSIST_SLIDE_START: float = 1.2
 const ASSIST_STEER_MAX: float = 0.34
-## Boost: Short bursts of extra torque and top speed, refilled when idle.
-const BOOST_TORQUE: float = 0.62
+## Gear changes ease the torque back in instead of cutting it.
+const SHIFT_BLEND_TIME: float = 0.34
+const SHIFT_TORQUE_FLOOR: float = 0.72
+## Speed margin before dropping a gear, so coasting at a threshold never hunts.
+const GEAR_HYSTERESIS: float = 1.4
+## Boost: short bursts of rear torque, rear grip and top speed, refilled when idle.
+const BOOST_TORQUE: float = 0.88
+const BOOST_REAR_GRIP: float = 0.34
 ## Garage tuning multipliers (1.0 = stock); set with set_tuning().
 const ENGINE_POWER: Array[float] = [0.88, 1.0, 1.14]
 const ENGINE_TOP: Array[float] = [0.86, 1.0, 1.08]
@@ -85,7 +92,7 @@ const BOOST_MIN_AMOUNT: float = 0.05
 @export var drag_coefficient: float = 0.40
 @export var steer_low_speed: float = 0.55
 @export var steer_high_speed: float = 0.10
-@export var steer_rate: float = 2.8
+@export var steer_rate: float = 2.1
 
 ## Positive drives forward; negative engages reverse when the car is slow.
 var drive_input: float = 0.0
@@ -99,6 +106,9 @@ var boost_amount: float = 1.0
 var throttle_pedal: float = 0.0
 var brake_pedal: float = 0.0
 var current_gear: int = 1
+var shift_blend: float = 1.0
+var boost_grip: float = 1.0
+var _shift_timer: float = 0.0
 var _boost_cooldown: float = 0.0
 var controls_enabled: bool = true
 ## Optional World hook: (world_position, base_surface) -> surface name.
@@ -128,6 +138,7 @@ var body_roll: float = 0.0
 var body_pitch: float = 0.0
 
 var _model: Node = null
+var fx: CarFX = null
 var _wheel_normal: PackedVector3Array = PackedVector3Array([Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP])
 var _last_contact_ms: int = -1000
 var _was_airborne: bool = false
@@ -146,6 +157,10 @@ func _ready() -> void:
 	max_contacts_reported = 6
 	can_sleep = false
 	_model = get_node_or_null("Model")
+	fx = CarFX.new()
+	fx.name = "CarFX"
+	add_child(fx)
+	fx.setup(self)
 
 
 func forward_speed() -> float:
@@ -171,6 +186,9 @@ func reset_to(target: Transform3D) -> void:
 	throttle_pedal = 0.0
 	brake_pedal = 0.0
 	current_gear = 1
+	shift_blend = 1.0
+	boost_grip = 1.0
+	_shift_timer = 0.0
 	_boost_cooldown = 0.0
 	engine_load = 0.0
 	skid_level = 0.0
@@ -225,9 +243,10 @@ func _drive_step(delta: float) -> void:
 	if absf(v_fwd) > 5.0 and absf(lateral_speed) > ASSIST_SLIDE_START:
 		assist = -clampf(lateral_speed * 0.07, -ASSIST_STEER_MAX, ASSIST_STEER_MAX) * steer_limit
 	var steer_target: float = clampf(-steer_shaped * steer_limit + assist + damage_steer_pull * steer_limit, -steer_limit * 1.12, steer_limit * 1.12)
-	var rate: float = steer_rate * lerpf(1.0, 0.62, speed_scale)
-	if absf(steer_raw) <= 0.01 and absf(steer_target) < absf(steer_angle):
-		rate *= 1.7
+	var rate: float = steer_rate * lerpf(1.0, 0.66, speed_scale)
+	if absf(steer_raw) <= 0.02 and absf(steer_target) < absf(steer_angle):
+		# Self-centre eases back with the same weight as turning in.
+		rate *= lerpf(STEER_RETURN_FACTOR, 1.0, speed_scale)
 	steer_angle = move_toward(steer_angle, steer_target, rate * delta)
 
 	# Pedal ramps: the throttle and brakes spool in and out instead of snapping.
@@ -241,10 +260,15 @@ func _drive_step(delta: float) -> void:
 		brake_pedal = minf(brake_target, brake_pedal + BRAKE_RISE * delta)
 	else:
 		brake_pedal = maxf(brake_target, brake_pedal - BRAKE_FALL * delta)
+	if _shift_timer > 0.0:
+		_shift_timer = maxf(0.0, _shift_timer - delta)
+	var shift_wave: float = sin(clampf(1.0 - _shift_timer / SHIFT_BLEND_TIME, 0.0, 1.0) * PI)
+	shift_blend = 1.0 - (1.0 - SHIFT_TORQUE_FLOOR) * shift_wave
 
 	# Boost: drains while held, refills after a short cooldown once released.
 	var wants_boost: bool = boost_input and boost_amount > BOOST_MIN_AMOUNT and throttle_pedal > 0.15 and grounded_count > 0
 	boost_active = wants_boost
+	boost_grip = (1.0 + BOOST_REAR_GRIP * tuning_boost) if boost_active else 1.0
 	if boost_active:
 		boost_amount = maxf(0.0, boost_amount - BOOST_DRAIN * delta)
 		_boost_cooldown = BOOST_REFILL_DELAY
@@ -350,6 +374,10 @@ func _drive_step(delta: float) -> void:
 		if handbrake and not _is_front(i):
 			grip *= handbrake_grip
 		var load_factor: float = clampf(1.0 - LOAD_SENSITIVITY * (load / static_load - 1.0), 0.78, 1.12)
+		if boost_active and _is_driven(i):
+			# The nitro pushes the rear tyres into the road, so the extra
+			# torque turns into traction instead of wheelspin.
+			grip *= boost_grip
 		var max_tire: float = tire_grip * load * grip * load_factor
 
 		var speed_floor: float = sqrt(vlong * vlong + SLIP_SPEED_FLOOR * SLIP_SPEED_FLOOR)
@@ -365,7 +393,7 @@ func _drive_step(delta: float) -> void:
 				var boost_scale: float = (1.0 + BOOST_TORQUE * tuning_boost) if boost_active else 1.0
 				var top: float = top_speed * damage_speed_cap * tuning_top * (BOOST_TOP_SPEED if boost_active else 1.0)
 				var speed_ratio: float = clampf(vlong / maxf(top, 1.0), 0.0, 1.0)
-				long_force += throttle_pedal * drive_force * damage_power_scale * tuning_power * boost_scale * 0.5 * clampf(1.0 - speed_ratio * 0.94, 0.10, 1.0)
+				long_force += throttle_pedal * drive_force * damage_power_scale * tuning_power * boost_scale * shift_blend * 0.5 * clampf(1.0 - speed_ratio * 0.94, 0.10, 1.0)
 			elif drive_input < -0.01 and vlong > -13.0:
 				long_force += drive_input * reverse_force * damage_power_scale * tuning_power * 0.5
 		var brake_hold: float = clampf(vlong * BRAKE_HOLD_RATE, -1.0, 1.0)
@@ -426,10 +454,13 @@ func _drive_step(delta: float) -> void:
 
 func _update_rpm(v_fwd: float, delta: float) -> void:
 	var abs_speed: float = absf(v_fwd)
-	var gear: int = 0
-	for g: int in range(GEAR_SPEEDS.size() - 1):
-		if abs_speed >= GEAR_SPEEDS[g]:
-			gear = g
+	var gear: int = clampi(current_gear - 1, 0, GEAR_SPEEDS.size() - 2)
+	if gear < GEAR_SPEEDS.size() - 2 and abs_speed >= GEAR_SPEEDS[gear + 1]:
+		gear += 1
+	elif gear > 0 and abs_speed < GEAR_SPEEDS[gear] - GEAR_HYSTERESIS:
+		gear -= 1
+	if gear != current_gear - 1 and abs_speed > 0.4:
+		_shift_timer = SHIFT_BLEND_TIME
 	current_gear = gear + 1
 	var low: float = GEAR_SPEEDS[gear]
 	var high: float = GEAR_SPEEDS[gear + 1]
@@ -439,7 +470,8 @@ func _update_rpm(v_fwd: float, delta: float) -> void:
 		target = 0.12 + engine_load * 0.38
 	elif grounded_count == 0:
 		target = maxf(target, 0.45 + engine_load * 0.35)
-	rpm_ratio = lerpf(rpm_ratio, target, clampf(delta * 6.0, 0.02, 1.0))
+	var rpm_gain: float = 3.4 if _shift_timer > 0.0 else 6.0
+	rpm_ratio = lerpf(rpm_ratio, target, clampf(delta * rpm_gain, 0.02, 1.0))
 
 
 func _update_model(delta: float) -> void:

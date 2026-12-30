@@ -68,6 +68,15 @@ func _run() -> void:
 	_check("zoom_floor", is_equal_approx(rig.zoom, 0.55), "zoom=%.2f" % rig.zoom)
 	rig.snap()
 	_check("snap_resets", is_zero_approx(rig.orbit_yaw) and is_equal_approx(rig.zoom, 1.0), "zoom=%.2f" % rig.zoom)
+	rig.add_trauma(0.6)
+	rig.add_trauma(0.6)
+	_check("trauma_does_not_stack", rig.trauma <= ChaseCamera.MAX_TRAUMA + 0.001 and rig.trauma > 0.5, "trauma=%.2f" % rig.trauma)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check("impact_shakes_camera", rig.camera.global_position.distance_to(rig.smooth_pos) > 0.005, "offset=%.3f" % rig.camera.global_position.distance_to(rig.smooth_pos))
+	await _wait(0.7)
+	await get_tree().process_frame
+	_check("trauma_settles", is_zero_approx(rig.trauma) and rig.camera.global_position.distance_to(rig.smooth_pos) < 0.002, "trauma=%.3f offset=%.4f" % [rig.trauma, rig.camera.global_position.distance_to(rig.smooth_pos)])
 	rig.cycle()
 	rig.cycle()
 	_check("hood_mode", rig.mode_id() == "hood", "mode=%s" % rig.mode_id())

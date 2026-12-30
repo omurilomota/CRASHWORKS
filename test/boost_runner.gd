@@ -109,6 +109,51 @@ func _run() -> void:
 	_check("gear_follows_speed", car.current_gear >= 2 and car.rpm_ratio > 0.15, "gear=%d rpm=%.2f" % [car.current_gear, car.rpm_ratio])
 	_idle()
 
+	# Nitro feeds the rear tyres: a boosted launch out-pulls the same run
+	# without it, rear grip rises, the exhaust flames fire and the gear shift
+	# blends torque back in instead of snapping.
+	car.reset_to(Transform3D(Basis.IDENTITY, SPAWN))
+	await _wait(0.2)
+	car.drive_input = 1.0
+	await _wait(0.2)
+	car.boost_input = true
+	await _wait(0.15)
+	var grip_boosted: float = car.boost_grip
+	await get_tree().process_frame
+	var flames_on: bool = car.fx != null and car.fx.boost_fx_active()
+	await _wait(2.15)
+	var traction_speed: float = car.speed_kmh()
+	_idle()
+	await _wait(0.1)
+	await get_tree().process_frame
+	var flames_on_after: bool = car.fx != null and car.fx.boost_fx_active()
+	_check("boost_flames", flames_on and not flames_on_after, "flames during=%s after=%s" % [str(flames_on), str(flames_on_after)])
+	car.reset_to(Transform3D(Basis.IDENTITY, SPAWN))
+	await _wait(0.2)
+	car.drive_input = 1.0
+	var shift_min: float = 1.0
+	for i: int in range(150):
+		await get_tree().physics_frame
+		shift_min = minf(shift_min, car.shift_blend)
+	var plain_launch: float = car.speed_kmh()
+	_idle()
+	await _wait(0.6)
+	_check("boost_grip", grip_boosted > 1.2 and traction_speed > plain_launch + 2.0, "grip=%.2f boosted=%.1f plain=%.1f km/h" % [grip_boosted, traction_speed, plain_launch])
+	_check("shift_blends", shift_min > 0.6 and shift_min < 0.98 and car.shift_blend > 0.99, "min=%.2f now=%.2f" % [shift_min, car.shift_blend])
+
+	# Rear tyre smoke shows up when the car is sliding or burning out.
+	await _wait(0.3)
+	car.reset_to(Transform3D(Basis.IDENTITY, SPAWN))
+	await _wait(0.2)
+	car.drive_input = 1.0
+	await _wait(1.5)
+	car.handbrake = true
+	car.steer_input = 0.6
+	await _wait(0.7)
+	await get_tree().process_frame
+	_check("tyre_smoke_on_slide", car.fx != null and car.fx.smoke_fx_active(), "skid=%.2f smoke=%s" % [car.skid_level, str(car.fx != null and car.fx.smoke_fx_active())])
+	_idle()
+
 	# Steering returns to centre when released.
 	car.steer_input = 0.8
 	await _wait(0.4)
