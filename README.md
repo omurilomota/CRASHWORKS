@@ -7,8 +7,23 @@ uma estrada que **não termina**, com trânsito leve, sem disputa, sem contratos
 sem progressão. Bater forte quebra o carro, mas **R** conserta e devolve à pista.
 Deslizar de lado rende pontos de deslize, sem punição.
 
-## O que há no jogo (0.6.0)
+## O que há no jogo (0.7.0)
 
+- **Trânsito vivo**: o cruzeiro acompanha a velocidade do jogador (82%), quem
+  fica para trás acelera para alcançar e ninguém nasce na frente da câmera; a
+  **Rodovia lotada** tem 14 carros em duas faixas (16 vagas de tráfego), pista
+  de 12,8 m com faixas pintadas.
+- **HUD limpo**: uma única leitura de velocidade no cluster (arco de rotações
+  com ponteiro, número grande, km/h), marcha em pílula própria dimensionada
+  pelo texto e barra TURBO com legenda e marcas de quarto; nada corta em
+  900×600.
+- **Cenário refinado**: pinheiros em quatro camadas com tronco afilado,
+  folhosas com copa em blocos e galhos, arbustos, pedras, tufos de grama e
+  postes de luz com cruzeta; casas com beiral, cumeeira, rodapé de pedra,
+  janelas com moldura e veneziana (um ou dois pavimentos), porta com batente e
+  degrau, varanda coberta e chaminé.
+- **Picape corrigida**: a L200 agora enfrenta o sentido certo (o par de rodas
+  dianteiro é definido no config e o eixo é validado no estúdio).
 - **Carros de artista (CC-BY 3.0)** para cupê, picape e hatch (Challenger do
   Grzybek, L200 do Muhammad Reyhan, Sports Hatchback do ReppenThe303, via Poly
   Pizza) refeitos por `scripts/drive/artist_kit.gd` nos entre-eixos, bitola e
@@ -25,8 +40,8 @@ Deslizar de lado rende pontos de deslize, sem punição.
 - **Trânsito sem nascer na frente**: quem fica para trás acelera para alcançar
   em vez de reaparecer à frente da câmera.
 - **Motor e ambiente**: rotação casada com a velocidade e com a troca de
-  marchas (com queda de pitch no câmbio), e o leito de ambiente sem pássaros
-  (vento suave CC0).
+  marchas (com queda de pitch no câmbio); o leito constante de ambiente foi
+  removido (o vento já acompanha a velocidade).
 - **Painel de corrida redesenhado**: arco de rotações com ponteiro, velocidade
   no centro, marcha em pílula separada e barra TURBO com legenda.
 - **Terreno com detalhe**: shader de chão com ruído macro/médio/fino, variação

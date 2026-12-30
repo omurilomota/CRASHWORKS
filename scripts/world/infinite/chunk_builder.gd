@@ -526,6 +526,19 @@ func _build_scenery(root: Node3D, key: Vector2i) -> void:
 	_add_multimesh(root, "Oaks", _oak_mesh, oak_xf, oak_col, true)
 	_add_multimesh(root, "Bushes", _bush_mesh, bush_xf, bush_col, false)
 	_add_multimesh(root, "Rocks", _rock_mesh, rock_xf, rock_col, false)
+	var tuft_xf: Array[Transform3D] = []
+	var tuft_col: Array[Color] = []
+	for i: int in range(26):
+		var tx: float = x0 + 1.5 + rng.randf() * (size - 3.0)
+		var tz: float = z0 + 1.5 + rng.randf() * (size - 3.0)
+		var lat: float = road.lateral(tx, tz)
+		if lat < InfiniteRoadField.ROAD_HALF + InfiniteRoadField.SHOULDER + 0.6:
+			continue
+		var ts: float = 0.7 + rng.randf() * 0.8
+		tuft_xf.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(ts, ts * (0.8 + rng.randf() * 0.5), ts)), Vector3(tx, _grid_height(tx, tz) - 0.02, tz)))
+		tuft_col.append(Color(0.9, 1.0, 0.85) * (0.8 + rng.randf() * 0.3))
+	_add_multimesh(root, "Tufts", _make_tuft_mesh(), tuft_xf, tuft_col, false)
+	_build_poles(root, key)
 
 
 func _dominant(w: Vector3) -> int:
@@ -534,6 +547,31 @@ func _dominant(w: Vector3) -> int:
 	if w.z >= w.x:
 		return InfiniteBiomeField.COAST
 	return InfiniteBiomeField.VALE
+
+
+func _build_poles(root: Node3D, key: Vector2i) -> void:
+	var size: float = float(world.chunk_size)
+	var road: InfiniteRoadField = world.road
+	var spacing: float = 46.0
+	var pole_xf: Array[Transform3D] = []
+	var pole_col: Array[Color] = []
+	var z_start: float = floorf(float(key.y) * size / spacing) * spacing
+	var z: float = z_start
+	while z < float(key.y) * size + size:
+		var index: int = int(round(z / spacing))
+		var side: float = 1.0 if posmod(index, 2) == 0 else -1.0
+		var point: Dictionary = road.road_point(z)
+		var pos: Vector3 = point["pos"] as Vector3
+		var right: Vector3 = point["right"] as Vector3
+		var tangent: Vector3 = point["tangent"] as Vector3
+		var offset: float = InfiniteRoadField.ROAD_HALF + InfiniteRoadField.SHOULDER + 1.5
+		var base: Vector3 = pos + right * side * offset
+		base.y = _grid_height(base.x, base.z) - 0.1
+		var yaw: float = atan2(tangent.x, tangent.z)
+		pole_xf.append(Transform3D(Basis(Vector3.UP, yaw), base))
+		pole_col.append(Color(1.0, 1.0, 1.0))
+		z += spacing
+	_add_multimesh(root, "Poles", _make_pole_mesh(), pole_xf, pole_col, false)
 
 
 func _add_multimesh(root: Node3D, node_name: String, mesh: ArrayMesh, transforms: Array[Transform3D], colors: Array[Color], shadows: bool) -> void:
@@ -558,25 +596,88 @@ func _add_multimesh(root: Node3D, node_name: String, mesh: ArrayMesh, transforms
 func _make_pine_mesh() -> ArrayMesh:
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	MeshMerge.cylinder(st, 0.28, 0.30, 2.2, 5, Transform3D(Basis.IDENTITY, Vector3(0.0, 1.1, 0.0)), Color(0.46, 0.37, 0.28))
-	MeshMerge.cylinder(st, 0.0, 1.9, 2.8, 7, Transform3D(Basis.IDENTITY, Vector3(0.0, 2.8, 0.0)), Color(0.86, 0.94, 0.88))
-	MeshMerge.cylinder(st, 0.0, 1.3, 2.4, 7, Transform3D(Basis.IDENTITY, Vector3(0.0, 4.3, 0.0)), Color(0.76, 0.86, 0.80))
+	var bark: Color = Color(0.40, 0.31, 0.23)
+	MeshMerge.cylinder(st, 0.16, 0.34, 6.4, 6, Transform3D(Basis.IDENTITY, Vector3(0.0, 3.2, 0.0)), bark)
+	var tiers: Array = [
+		[2.10, 2.6, 2.0, Color(0.70, 0.84, 0.76)],
+		[1.72, 2.3, 3.75, Color(0.78, 0.90, 0.82)],
+		[1.32, 2.0, 5.25, Color(0.84, 0.94, 0.86)],
+		[0.86, 1.7, 6.65, Color(0.90, 0.97, 0.90)],
+	]
+	for tier: Array in tiers:
+		MeshMerge.cylinder(st, 0.0, float(tier[0]), float(tier[1]), 8, Transform3D(Basis.IDENTITY, Vector3(0.0, float(tier[2]), 0.0)), tier[3] as Color)
 	return MeshMerge.finish(st, world.scenery_material)
 
 
 func _make_oak_mesh() -> ArrayMesh:
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	MeshMerge.cylinder(st, 0.30, 0.36, 2.0, 5, Transform3D(Basis.IDENTITY, Vector3(0.0, 1.0, 0.0)), Color(0.46, 0.37, 0.28))
-	MeshMerge.cylinder(st, 0.4, 2.2, 2.4, 8, Transform3D(Basis.IDENTITY, Vector3(0.0, 2.5, 0.0)), Color(0.95, 1.0, 0.90))
-	MeshMerge.cylinder(st, 0.0, 1.8, 2.0, 8, Transform3D(Basis.IDENTITY, Vector3(0.0, 4.3, 0.0)), Color(0.84, 0.92, 0.80))
+	var bark: Color = Color(0.42, 0.32, 0.24)
+	MeshMerge.cylinder(st, 0.22, 0.42, 2.4, 6, Transform3D(Basis.IDENTITY, Vector3(0.0, 1.2, 0.0)), bark)
+	for i: int in range(3):
+		var ang: float = TAU * float(i) / 3.0 + 0.4
+		var tilt: Basis = Basis(Vector3(1.0, 0.0, 0.0), 0.62).rotated(Vector3.UP, ang)
+		MeshMerge.cylinder(st, 0.09, 0.16, 1.7, 5, Transform3D(tilt, Vector3(cos(ang) * 0.55, 2.9, sin(ang) * 0.55)), bark)
+	var blob: SphereMesh = SphereMesh.new()
+	blob.radius = 1.0
+	blob.height = 2.0
+	blob.radial_segments = 8
+	blob.rings = 5
+	var greens: Array[Color] = [Color(0.86, 0.95, 0.82), Color(0.78, 0.90, 0.78), Color(0.92, 1.0, 0.88)]
+	var blobs: Array = [
+		[Vector3(0.0, 4.3, 0.0), 2.25, 0],
+		[Vector3(1.55, 3.6, 0.4), 1.60, 1],
+		[Vector3(-1.45, 3.7, -0.45), 1.55, 2],
+		[Vector3(0.35, 3.5, 1.55), 1.45, 1],
+		[Vector3(-0.25, 5.25, -0.5), 1.35, 0],
+	]
+	for b: Array in blobs:
+		var size: float = float(b[1])
+		var bs: Basis = Basis.IDENTITY.scaled(Vector3(size, size * 0.82, size))
+		MeshMerge.append(st, blob, Transform3D(bs, b[0] as Vector3), greens[int(b[2])])
 	return MeshMerge.finish(st, world.scenery_material)
 
 
 func _make_bush_mesh() -> ArrayMesh:
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	MeshMerge.cylinder(st, 0.4, 1.1, 1.2, 6, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.6, 0.0)), Color.WHITE)
+	var blob: SphereMesh = SphereMesh.new()
+	blob.radius = 1.0
+	blob.height = 2.0
+	blob.radial_segments = 7
+	blob.rings = 4
+	var parts: Array = [
+		[Vector3(0.0, 0.55, 0.0), 0.95, Color(0.95, 1.0, 0.9)],
+		[Vector3(0.62, 0.42, 0.2), 0.62, Color(0.82, 0.92, 0.8)],
+		[Vector3(-0.5, 0.4, -0.3), 0.58, Color(0.88, 0.96, 0.84)],
+	]
+	for part: Array in parts:
+		var size: float = float(part[1])
+		MeshMerge.append(st, blob, Transform3D(Basis.IDENTITY.scaled(Vector3(size, size * 0.75, size)), part[0] as Vector3), part[2] as Color)
+	return MeshMerge.finish(st, world.scenery_material)
+
+
+func _make_tuft_mesh() -> ArrayMesh:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var blade: Color = Color(0.72, 0.86, 0.52)
+	for i: int in range(5):
+		var ang: float = TAU * float(i) / 5.0
+		var base: Vector3 = Vector3(cos(ang) * 0.12, 0.0, sin(ang) * 0.12)
+		var tip: Vector3 = Vector3(cos(ang) * 0.34, 0.52 + 0.1 * float(i % 2), sin(ang) * 0.34)
+		var side: Vector3 = Vector3(-sin(ang), 0.0, cos(ang)) * 0.06
+		MeshMerge.quad(st, base - side, base + side, tip + side * 0.3, tip - side * 0.3, Vector3.UP, blade)
+	return MeshMerge.finish(st, world.scenery_material)
+
+
+func _make_pole_mesh() -> ArrayMesh:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var wood: Color = Color(0.30, 0.24, 0.18)
+	MeshMerge.cylinder(st, 0.09, 0.13, 7.4, 6, Transform3D(Basis.IDENTITY, Vector3(0.0, 3.7, 0.0)), wood)
+	MeshMerge.box(st, Vector3(1.5, 0.10, 0.10), Transform3D(Basis.IDENTITY, Vector3(0.0, 6.9, 0.0)), wood)
+	for side: float in [-1.0, 1.0]:
+		MeshMerge.cylinder(st, 0.05, 0.05, 0.16, 5, Transform3D(Basis.IDENTITY, Vector3(side * 0.58, 7.02, 0.0)), Color(0.78, 0.82, 0.86))
 	return MeshMerge.finish(st, world.scenery_material)
 
 

@@ -108,7 +108,9 @@ func unlock() -> void:
 		var player: AudioStreamPlayer = loop_players[key] as AudioStreamPlayer
 		if player.stream != null and not player.playing:
 			player.play()
-	_ambient_db = -14.0
+	# No constant bed: the wind loop already follows speed and the old ambience
+	# read like running water. Keep the player silent.
+	_ambient_db = -60.0
 	(loop_players["ambient"] as AudioStreamPlayer).volume_db = _ambient_db
 
 

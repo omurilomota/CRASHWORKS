@@ -1,9 +1,9 @@
-# VALIDATION — OPEN DRIVE 0.6.0
+# VALIDATION — OPEN DRIVE 0.7.0
 
 Ambiente da validação: Windows x86_64, Godot **4.8.stable.official.6b1d9928d**,
 templates Web 4.8 instalados, Node 24, Chrome instalado, Python 3.14.
 
-## O que foi executado (rodada final, 0.6.0)
+## O que foi executado (rodada final, 0.7.0)
 
 | Verificação | Comando | Resultado |
 | --- | --- | --- |
@@ -26,10 +26,11 @@ templates Web 4.8 instalados, Node 24, Chrome instalado, Python 3.14.
 | Deslize (combo, multiplicador, banco, recorde, HUD) | `test/drift_runner.tscn` | `DRIFT_FAILURES=0` (24 checks) |
 | Pesquisa do mundo infinito (bench headless) | `test/bench_infinite_headless.tscn` | `INFINITE_BENCH_FAILURES=0` (45 checks) |
 | Bench em janela do mundo infinito | `godot --path . --resolution 1280x720 test/bench_infinite_window.tscn` | `BENCH_FAILURES=0` — 100 FPS, 49 draws (7×7), 37 draws em streaming, 6,2 µs/raycast, pior frame de trabalho 6,30 ms |
-| Desempenho em janela real (1280×720, jogo completo) | `godot --path . --resolution 1280x720 test/perf_runner.tscn` | `PERF_FAILURES=0` — 102,5 FPS, máx. 452 draw calls (orçamento 470), 931 objetos, 13 corpos ativos, física média 2,77 ms |
+| Desempenho em janela real (1280×720, jogo completo) | `godot --path . --resolution 1280x720 test/perf_runner.tscn` | `PERF_FAILURES=0` — 100,5 FPS, máx. 466 draw calls (orçamento 470), 940 objetos, 11 corpos ativos, física média 0,63 ms |
 | Marcos, vilas e fazendas (layout, bioma, colisão, janelas, determinismo) | `test/landmark_runner.tscn` | `LANDMARK_FAILURES=0` (11 checks) |
 | Turbo e sensação de direção (rampas de pedal, boost, barra, câmbio, retorno ao centro) | `test/boost_runner.tscn` | `BOOST_FAILURES=0` (10 checks) |
 | Mapas (presets, menu, persistência) | `test/map_runner.tscn` | `MAP_FAILURES=0` (11 checks) |
+| Rodovia em janela (faixas, trânsito, HUD) | `test/capture_runner.tscn -- --map=highway` | 71–78 FPS, 418–438 draws, 24 corpos ativos (14 carros + props) |
 | Capturas em janela real | `test/capture_runner.tscn -- --out=...` | open: 74 FPS, 367 draws; dirt: 36 FPS, 284 draws (pista de terra sem faixas); highway: 51 FPS, 391 draws (pista larga, 12 carros) |
 | Checagens estáticas | `python tools/validate.py` | `VALIDATE_FAILURES=0 (checks=189)` |
 | Export Web release | `--export-release "Web" build/index.html` | `index.pck` (~911 KB), `index.wasm` (~30,5 MB) |
@@ -112,6 +113,25 @@ combo soma sem repetir o aviso de recorde; colisão encurta a janela de graça.
 - **Draw calls**: 343 (0.4.0) → 423 com carros detalhados, HUD de painel e
   marcos; orçamento do `perf_runner` subiu de 420 para 440, ainda a 100 FPS.
 
+### Números da 0.7.0 (trânsito, HUD, cenário)
+
+- **Trânsito**: `MAX_CARS` subiu de 8 para 16 e o mapa rodovia usa 14 carros em
+  duas faixas; cruzeiro = máx(cruzeiro base, 82% da velocidade do jogador),
+  com alcance extra de até 31 m/s para quem está mais de 45 m atrás. Reciclagem
+  só atrás do jogador (300 m) e à frente a 900 m (além do *far* da câmera).
+- **HUD**: velocidade única no cluster (a leitura do canto esquerdo ficou
+  oculta, só a barra de dano permanece); pílula de marcha 66×50 px com rótulo
+  de 9 px e número de 23 px; barra TURBO com legenda e marcas de quarto.
+- **Cenário**: pinheiros de 4 camadas (até 7,5 m), folhosas com 5 blocos de
+  copa e 3 galhos, arbustos de 3 blocos, 26 tufos de grama e um poste a cada
+  46 m por chunk.
+- **Casas**: ~32% dos sítios ganham dois pavimentos; moldura e veneziana em
+  todas as janelas, batente e degrau na porta, varanda em ~60% das casas,
+  chaminé em ~55%.
+- **Picape**: `ArtistKit` agora deriva a orientação do par de rodas dianteiro
+  definido no config (flip automático se necessário); a L200 fica com o capô em
+  -Z como o cupê.
+
 ### Números da 0.6.0 (carros, mapas, áudio, HUD, terreno)
 
 - **Carros**: cupê (Challenger), picape (L200) e hatch (Sports Hatchback) assados
@@ -130,6 +150,14 @@ combo soma sem repetir o aviso de recorde; colisão encurta a janela de graça.
 - **Terreno**: shader com 4 oitavas de ruído no chão (captura `terrain_2.png`).
 - **Trânsito**: reciclagem apenas atrás do jogador (300 m) e alcance de
   reciclagem à frente de 900 m, com perseguição até 31 m/s.
+
+### Evidências visuais (0.7.0)
+
+- `~/.capy/work/land7/s_5.png` — pinheiros em camadas, folhosas, postes e HUD.
+- `~/.capy/work/hud7/hw2_2.png` — rodovia lotada com faixas pintadas e HUD novo.
+- `~/.capy/work/car6/fix3_00_pickup_side.png` — picape no sentido correto.
+- `~/.capy/work/cand7/` — candidatos de picape/hatch avaliados e recusados
+  (todos low-poly demais para substituir os modelos atuais).
 
 ### Evidências visuais (0.6.0)
 
@@ -170,6 +198,10 @@ combo soma sem repetir o aviso de recorde; colisão encurta a janela de graça.
 - **Firefox e Safari**: não testados. Só Chrome/Edge (Chromium) local.
 - `test/capture_runner`, `test/atmosphere_capture_runner`, `test/car_showcase_runner`,
   `test/bench_infinite_window` e `test/perf_runner` exigem janela.
+- **Troca de picape/hatch sem candidato à altura**: uma varredura na Poly
+  Pizza (Quaternius, Kay Lousberg, Poly by Google, Zsky) só devolveu modelos de
+  1–3 mil triângulos, mais simples que a L200 e o Sports Hatchback atuais; os
+  dois foram mantidos e a picape teve o sentido corrigido.
 - **Modelos dos carros**: cupê, picape e hatch vêm de GLBs CC-BY 3.0 de
   terceiros (ver créditos e a observação de marca no `CREDITS.md`); a van segue
   no Kenney Car Kit. Os GLBs são reconhecíveis como veículos reais — para build

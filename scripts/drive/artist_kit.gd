@@ -38,8 +38,8 @@ const MODELS: Dictionary = {
 	},
 	"pickup": {
 		"file": "l200.glb",
-		"yaw": 0.0,
-		"wheels": [["Mesh5 Model"], ["Mesh7 Model"], ["Mesh3 Model"], ["Mesh6 Model"]],
+		"yaw": PI,
+		"wheels": [["Mesh3 Model"], ["Mesh6 Model"], ["Mesh5 Model"], ["Mesh7 Model"]],
 		"skip": ["Mesh2 Model", "Mesh4 Model"],
 		"materials": {
 			"M_0136_Charcoal": "paint",
@@ -118,6 +118,16 @@ static func bake(style_id: String, wheel_mounts: Array[Vector3], wheel_radius: f
 					sum += _entry_center(entry)
 					count += 1
 		wheel_centers.append(sum / float(maxi(count, 1)))
+	# The first wheel pair in the config is the front axle; if it landed on the
+	# +Z side after the yaw, flip the whole model so the front faces -Z.
+	var front_pair_z: float = (wheel_centers[0].z + wheel_centers[1].z) * 0.5
+	var rear_pair_z: float = (wheel_centers[2].z + wheel_centers[3].z) * 0.5
+	if front_pair_z > rear_pair_z:
+		var flip: Transform3D = Transform3D(Basis(Vector3.UP, PI), Vector3.ZERO)
+		for entry: Dictionary in entries:
+			entry["xform"] = flip * (entry["xform"] as Transform3D)
+		for i: int in range(wheel_centers.size()):
+			wheel_centers[i] = flip * wheel_centers[i]
 	var body_entries: Array[Dictionary] = []
 	for entry: Dictionary in entries:
 		var node_name: String = String(entry["name"])

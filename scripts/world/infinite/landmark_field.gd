@@ -116,30 +116,61 @@ func _base_height(height_fn: Callable, spot: Vector3, half: Vector2) -> float:
 func _house(st: SurfaceTool, spot: Vector3, yaw: float, size: Vector3, height_fn: Callable, palette: Dictionary, seed_value: int, boxes: Array[AABB], x_min: float, x_max: float, z_min: float, z_max: float) -> void:
 	if spot.x < x_min - 12.0 or spot.x > x_max + 12.0 or spot.z < z_min - 14.0 or spot.z > z_max + 14.0:
 		return
+	var two_storey: bool = _hash01(seed_value + 11) > 0.68
+	if two_storey:
+		size.y = 5.1
 	var base: float = _base_height(height_fn, spot, Vector2(size.x * 0.5, size.z * 0.5))
 	var wall_color: Color = (palette["wall_alt"] as Color) if _hash01(seed_value) > 0.6 else (palette["wall"] as Color)
 	var roof_color: Color = palette["roof"] as Color
+	var trim_color: Color = palette["trim"] as Color
+	var accent_color: Color = palette["accent"] as Color
 	var center: Vector3 = Vector3(spot.x, base, spot.z)
 	var basis: Basis = Basis(Vector3.UP, yaw)
-	# Plinth down into the slope, then the walls.
-	_box(st, center + Vector3(0.0, -0.9, 0.0), Vector3(size.x + 0.5, 2.4, size.z + 0.5), yaw, (palette["trim"] as Color).darkened(0.25))
+	# Plinth down into the slope, then the walls with a stone base course.
+	_box(st, center + Vector3(0.0, -0.9, 0.0), Vector3(size.x + 0.5, 2.4, size.z + 0.5), yaw, trim_color.darkened(0.25))
+	_box(st, center + Vector3(0.0, 0.28, 0.0), Vector3(size.x + 0.08, 0.56, size.z + 0.08), yaw, wall_color.darkened(0.18))
 	_box(st, center + Vector3(0.0, size.y * 0.5, 0.0), Vector3(size.x, size.y, size.z), yaw, wall_color)
-	_box(st, center + Vector3(0.0, 0.14, 0.0), Vector3(size.x + 0.12, 0.26, size.z + 0.12), yaw, palette["trim"] as Color)
-	_roof(st, center + Vector3(0.0, size.y, 0.0), size.x, size.z, 1.9 + size.x * 0.10, yaw, roof_color)
-	# Door and windows on the walls facing the road (local -Z side is towards the road).
+	if two_storey:
+		_box(st, center + Vector3(0.0, 2.55, 0.0), Vector3(size.x + 0.12, 0.18, size.z + 0.12), yaw, trim_color.lightened(0.15))
+	_box(st, center + Vector3(0.0, 0.14, 0.0), Vector3(size.x + 0.12, 0.26, size.z + 0.12), yaw, trim_color)
+	# Roof with an overhanging eave and a darker ridge cap.
+	_roof(st, center + Vector3(0.0, size.y, 0.0), size.x + 0.9, size.z + 0.9, 1.9 + size.x * 0.10, yaw, roof_color)
+	_box(st, center + Vector3(0.0, size.y + 1.9 + size.x * 0.10 + 0.06, 0.0), Vector3(0.34, 0.18, size.z + 0.95), yaw, trim_color.darkened(0.1))
 	var road_side: float = 1.0 if basis.z.dot(Vector3(spot.x - road.road_x(spot.z), 0.0, 0.0)) < 0.0 else -1.0
 	var face_z: float = road_side * (size.z * 0.5 + 0.02)
-	_box(st, center + basis * Vector3(0.0, 1.05, face_z), Vector3(1.0, 2.1, 0.08), yaw, (palette["trim"] as Color).darkened(0.1))
+	# Door with a frame, a step and a small porch roof on two posts.
+	var door_center: Vector3 = center + basis * Vector3(0.0, 1.05, face_z)
+	_box(st, door_center + basis * Vector3(0.0, 0.0, -0.02), Vector3(1.34, 2.42, 0.06), yaw, trim_color.lightened(0.1))
+	_box(st, door_center + basis * Vector3(0.0, 0.0, 0.02), Vector3(1.0, 2.1, 0.08), yaw, trim_color.darkened(0.1))
+	_box(st, center + basis * Vector3(0.06, 0.06, road_side * (size.z * 0.5 + 0.55)), Vector3(1.7, 0.18, 0.9), yaw, trim_color.lightened(0.28))
+	if _hash01(seed_value + 19) > 0.4:
+		var porch_depth: float = 1.5
+		for side_x: float in [-0.95, 0.95]:
+			_box(st, center + basis * Vector3(side_x, 1.35, road_side * (size.z * 0.5 + porch_depth * 0.5)), Vector3(0.18, 2.5, 0.18), yaw, trim_color.lightened(0.12))
+		_box(st, center + basis * Vector3(0.0, 2.62, road_side * (size.z * 0.5 + porch_depth * 0.5)), Vector3(2.5, 0.14, porch_depth + 0.3), yaw, roof_color.darkened(0.12))
+	# Windows: trim frame, glass pane and shutters, on both storeys.
 	var window_offset: float = size.x * 0.28
-	for side_x: float in [-window_offset, window_offset]:
-		_window(st, center + basis * Vector3(side_x, 1.75, face_z + road_side * 0.02), yaw, Vector2(0.95, 0.95))
-		_window(st, center + basis * Vector3(side_x, 1.75, -face_z - road_side * 0.02), yaw, Vector2(0.95, 0.95))
-	for side_z: float in [-size.z * 0.22, size.z * 0.22]:
-		_window(st, center + basis * Vector3(size.x * 0.5 + 0.02, 1.75, side_z), yaw + PI * 0.5, Vector2(0.9, 0.9))
-		_window(st, center + basis * Vector3(-size.x * 0.5 - 0.02, 1.75, side_z), yaw + PI * 0.5, Vector2(0.9, 0.9))
+	var rows: Array[float] = [1.75]
+	if two_storey:
+		rows.append(3.95)
+	for row_y: float in rows:
+		for side_x: float in [-window_offset, window_offset]:
+			for face_sign: float in [1.0, -1.0]:
+				var z_at: float = face_sign * (size.z * 0.5 + 0.02)
+				_box(st, center + basis * Vector3(side_x, row_y, z_at), Vector3(1.26, 1.26, 0.05), yaw, trim_color.lightened(0.22))
+				_window(st, center + basis * Vector3(side_x, row_y, z_at + face_sign * 0.03), yaw, Vector2(0.98, 0.98))
+				for shutter_x: float in [-0.82, 0.82]:
+					_box(st, center + basis * Vector3(side_x + shutter_x, row_y, z_at), Vector3(0.3, 1.2, 0.06), yaw, accent_color.darkened(0.15))
+		for side_z: float in [-size.z * 0.22, size.z * 0.22]:
+			for face_sign: float in [1.0, -1.0]:
+				var x_at: float = face_sign * (size.x * 0.5 + 0.02)
+				_box(st, center + basis * Vector3(x_at, row_y, side_z), Vector3(0.05, 1.18, 1.16), yaw, trim_color.lightened(0.22))
+				_window(st, center + basis * Vector3(x_at + face_sign * 0.03, row_y, side_z), yaw + PI * 0.5, Vector2(0.92, 0.92))
 	if _hash01(seed_value + 7) > 0.45:
-		_box(st, center + basis * Vector3(size.x * 0.28, size.y + 1.1, size.z * 0.22), Vector3(0.55, 1.6, 0.55), yaw, (palette["trim"] as Color).darkened(0.15))
-	boxes.append(AABB(center + Vector3(-size.x * 0.5, 0.0, -size.z * 0.5), Vector3(size.x, size.y + 1.6, size.z)))
+		var chimney_h: float = 2.0 if two_storey else 1.6
+		_box(st, center + basis * Vector3(size.x * 0.28, size.y + chimney_h * 0.55 + 0.8, size.z * 0.22), Vector3(0.62, chimney_h, 0.62), yaw, trim_color.darkened(0.15))
+		_box(st, center + basis * Vector3(size.x * 0.28, size.y + chimney_h + 0.85, size.z * 0.22), Vector3(0.76, 0.14, 0.76), yaw, trim_color.darkened(0.28))
+	boxes.append(AABB(center + Vector3(-size.x * 0.5, 0.0, -size.z * 0.5), Vector3(size.x, size.y + 2.2, size.z)))
 
 
 func _barn(st: SurfaceTool, spot: Vector3, yaw: float, height_fn: Callable, palette: Dictionary, boxes: Array[AABB], x_min: float, x_max: float, z_min: float, z_max: float) -> void:
