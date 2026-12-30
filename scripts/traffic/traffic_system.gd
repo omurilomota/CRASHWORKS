@@ -258,7 +258,7 @@ func _physics_process(delta: float) -> void:
 		var coord: Dictionary = _project(_player.global_position)
 		if bool(coord["valid"]):
 			player_z = float(coord["s"])
-			if absf(float(coord["lateral"]) - LANE_OFFSET) <= PLAYER_LANE_REACH:
+			if absf(float(coord["lateral"]) - _lane_lateral(player_z, LANE_OFFSET)) <= PLAYER_LANE_REACH:
 				player_s = player_z
 				player_in_lane = true
 	_blink += delta
@@ -367,9 +367,24 @@ func _sample(progress: float, lane: float = LANE_OFFSET, yaw_offset: float = 0.0
 	var center: Vector3 = point["pos"] as Vector3
 	var right: Vector3 = point["right"] as Vector3
 	var tangent: Vector3 = point["tangent"] as Vector3
-	var position: Vector3 = center + right * (lane + lateral) + Vector3(0.0, RIDE_HEIGHT, 0.0)
+	var position: Vector3 = center + right * (_lane_lateral(progress, lane) + lateral) + Vector3(0.0, RIDE_HEIGHT, 0.0)
 	var yaw: float = atan2(-tangent.x, -tangent.z) + yaw_offset
 	return Transform3D(Basis(Vector3.UP, yaw), position)
+
+
+## Lateral offset of a traffic lane: on the normal road the lane sits right of
+## the centreline; on the divided highway it mirrors across the median so the
+## median stays on the driver's left. Blends across the widening ramp.
+func _lane_lateral(progress: float, lane: float) -> float:
+	var f: float = _highway_at(progress)
+	return lerpf(lane, -(lane + 0.6), f)
+
+
+func _highway_at(progress: float) -> float:
+	var infinite: Variant = _world.get("infinite") if _world != null else null
+	if infinite == null or not infinite.has_method("highway_factor"):
+		return 0.0
+	return clampf(float(infinite.call("highway_factor", progress)), 0.0, 1.0)
 
 
 ## Road curvature ahead of `progress` (radians over the next 6 m); drives how

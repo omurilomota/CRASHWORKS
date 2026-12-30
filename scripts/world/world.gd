@@ -196,7 +196,8 @@ func _road_transform(point: Dictionary) -> Transform3D:
 	var wide: float = infinite.highway_factor(pos.z)
 	if wide > 0.0:
 		var right: Vector3 = point["right"] as Vector3
-		pos += right * (InfiniteRoadField.LANE_CENTER * wide)
+		# Divided highway: keep the median on the driver's left, as on a real road.
+		pos -= right * (InfiniteRoadField.LANE_CENTER * wide)
 	var yaw: float = atan2(-tangent.x, -tangent.z)
 	return Transform3D(Basis(Vector3.UP, yaw), Vector3(pos.x, pos.y + SPAWN_LIFT, pos.z))
 
