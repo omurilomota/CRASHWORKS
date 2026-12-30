@@ -118,7 +118,7 @@ func _run() -> void:
 	_check("rain_road_wet", world.network.asphalt_material.roughness < 0.4 and world.network.asphalt_material.albedo_color.v < dry_asphalt.v, "rough=%.2f albedo_v=%.2f" % [world.network.asphalt_material.roughness, world.network.asphalt_material.albedo_color.v])
 	_check("rain_fog_closed", world.environment.fog_density > dry_fog * 2.5 and world.sun.light_energy < dry_sun * 0.6, "fog=%.4f sun=%.2f" % [world.environment.fog_density, world.sun.light_energy])
 	_check("rain_emitters_on", weather.rain_emitter.emitting and weather._rain_material.albedo_color.a > 0.35 and weather.splash_emitter.emitting and not weather.snow_emitter.emitting, "rain_alpha=%.2f" % weather._rain_material.albedo_color.a)
-	_check("rain_snow_cover_off", world._snow_cover == null or not world._snow_cover.visible, "visible=false")
+	_check("rain_snow_cover_off", is_zero_approx(float(world.infinite.terrain_material.get_shader_parameter("snow_level"))), "terrain snow=0.00")
 
 	# Emitters follow the car anywhere in the world.
 	car.reset_to(Transform3D(Basis.IDENTITY, Vector3(150.0, 30.0, -80.0)))
@@ -137,7 +137,8 @@ func _run() -> void:
 	_check("snow_surfaces", world.surface_for(Vector3(-20.0, 0.0, 40.0), "asphalt") == "snow" and world.surface_for(Vector3(-20.0, 0.0, 40.0), "grass") == "snow" and world.surface_for(Vector3(-20.0, 0.0, 40.0), "dirt") == "snow", "surfaces=snow")
 	var snow_radii: Vector2 = world.puddles[0]["radii"] as Vector2
 	_check("snow_puddles_shrink", snow_radii.x < base_radii.x * 0.8, "x %.2f -> %.2f" % [base_radii.x, snow_radii.x])
-	_check("snow_cover_visible", world._snow_cover != null and world._snow_cover.visible and world._snow_material.albedo_color.a > 0.85, "alpha=%.2f" % (world._snow_material.albedo_color.a if world._snow_material != null else 0.0))
+	var ground_snow: float = float(world.infinite.terrain_material.get_shader_parameter("snow_level"))
+	_check("snow_cover_visible", world.infinite.snow_level > 0.85 and ground_snow > 0.85, "terrain snow=%.2f" % ground_snow)
 	_check("snow_road_bright", world.network.asphalt_material.albedo_color.v > dry_asphalt.v + 0.2, "albedo_v=%.2f" % world.network.asphalt_material.albedo_color.v)
 	_check("snow_fog_cold", world.environment.fog_density > dry_fog * 4.0 and world.environment.fog_light_color.b > world.environment.fog_light_color.r * 0.85, "fog=%.4f color=%s" % [world.environment.fog_density, str(world.environment.fog_light_color)])
 	_check("snow_emitters_on", weather.snow_emitter.emitting and weather._snow_material.albedo_color.a > 0.8 and not weather.rain_emitter.emitting and not weather.splash_emitter.emitting, "snow_alpha=%.2f" % weather._snow_material.albedo_color.a)
@@ -149,7 +150,7 @@ func _run() -> void:
 	_check("clear_surfaces_restored", world.surface_for(Vector3(-20.0, 0.0, 40.0), "asphalt") == "asphalt" and world.surface_for(Vector3(-20.0, 0.0, 40.0), "grass") == "grass", "surfaces=restored")
 	var cleared_radii: Vector2 = world.puddles[0]["radii"] as Vector2
 	_check("clear_puddles_restored", absf(cleared_radii.x - base_radii.x) < 0.02 and absf(cleared_radii.y - base_radii.y) < 0.02, "x=%.2f" % cleared_radii.x)
-	_check("clear_look_restored", absf(world.network.asphalt_material.roughness - dry_roughness) < 0.01 and absf(world.environment.fog_density - dry_fog) < 0.0002 and absf(world.sun.light_energy - dry_sun) < 0.01 and (world._snow_cover == null or not world._snow_cover.visible), "rough=%.2f fog=%.4f sun=%.2f" % [world.network.asphalt_material.roughness, world.environment.fog_density, world.sun.light_energy])
+	_check("clear_look_restored", absf(world.network.asphalt_material.roughness - dry_roughness) < 0.01 and absf(world.environment.fog_density - dry_fog) < 0.0002 and absf(world.sun.light_energy - dry_sun) < 0.01 and is_zero_approx(float(world.infinite.terrain_material.get_shader_parameter("snow_level"))), "rough=%.2f fog=%.4f sun=%.2f" % [world.network.asphalt_material.roughness, world.environment.fog_density, world.sun.light_energy])
 	_check("cycle_presets", weather.next_preset() == "rain", "next=%s" % weather.next_preset())
 
 	# Audio: rain/snow loops are loaded, looping and respond to weather levels.
