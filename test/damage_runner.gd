@@ -5,7 +5,7 @@ extends Node3D
 
 const CarScene: PackedScene = preload("res://scenes/car.tscn")
 const SPAWN: Vector3 = Vector3(0.0, 0.9, 0.0)
-const ALL_PARTS: Array[String] = ["mirror_left", "mirror_right", "roof_item", "bumper_front", "exhaust", "bumper_rear"]
+var all_parts: Array[String] = []
 const NEUTRAL_EPS: float = 0.000001
 
 var failures: int = 0
@@ -30,6 +30,7 @@ func _ready() -> void:
 	damage = DriveDamage.new()
 	add_child(damage)
 	damage.setup(car)
+	all_parts = model.part_ids()
 	car.reset_to(Transform3D(Basis.IDENTITY, SPAWN))
 	await get_tree().physics_frame
 	await _run()
@@ -138,7 +139,7 @@ func _check_impacts_and_parts() -> void:
 	var weight: float = (700.0 - DriveDamage.MIN_HIT) / (DriveDamage.HEAVY_HIT - DriveDamage.MIN_HIT)
 	var expected: float = 100.0 - lerpf(DriveDamage.MIN_HIT_DAMAGE, DriveDamage.MAX_HIT_DAMAGE, weight)
 	_check("hard_hit_damages", absf(damage.health - expected) < 0.01 and damage.health < 100.0, "health=%.2f expected=%.2f" % [damage.health, expected])
-	_check("first_part_detaches", damage.broken_parts() == ["mirror_left"] and model.is_part_detached("mirror_left") and not model.is_part_detached("mirror_right"), "broken=%s" % str(damage.broken_parts()))
+	_check("first_part_detaches", damage.broken_parts() == [all_parts[0]] and model.is_part_detached(all_parts[0]) and not model.is_part_detached(all_parts[1]), "broken=%s" % str(damage.broken_parts()))
 	var debris: Array[Node] = _debris_nodes()
 	var debris_ok: bool = debris.size() == 1 and damage.debris_count() == 1
 	if debris_ok:
@@ -155,19 +156,19 @@ func _check_impacts_and_parts() -> void:
 	_check("penalties_grow", car.damage_power_scale < 1.0 and car.damage_grip_scale < 1.0 and car.damage_front_grip < 1.0 and car.damage_steer_pull > 0.0 and car.damage_speed_cap < 1.0, "power=%.2f grip=%.2f front=%.2f pull=%.3f cap=%.2f" % [car.damage_power_scale, car.damage_grip_scale, car.damage_front_grip, car.damage_steer_pull, car.damage_speed_cap])
 
 	await _hit(820.0)
-	_check("second_hit_detaches_pair", absf(damage.health - 52.36) < 0.05 and damage.broken_parts().has("mirror_right") and damage.broken_parts().has("roof_item") and damage.debris_count() == 3, "health=%.2f broken=%d debris=%d" % [damage.health, damage.broken_parts().size(), damage.debris_count()])
+	_check("second_hit_detaches_pair", absf(damage.health - 52.36) < 0.05 and damage.broken_parts().has(all_parts[1]) and damage.broken_parts().has(all_parts[2]) and damage.debris_count() == 3, "health=%.2f broken=%d debris=%d" % [damage.health, damage.broken_parts().size(), damage.debris_count()])
 	await _hit(820.0)
-	_check("debris_capped", damage.broken_parts().has("bumper_front") and damage.broken_parts().has("exhaust") and damage.debris_count() == DriveDamage.MAX_DEBRIS and _debris_nodes().size() == DriveDamage.MAX_DEBRIS, "broken=%d debris=%d cap=%d" % [damage.broken_parts().size(), damage.debris_count(), DriveDamage.MAX_DEBRIS])
+	_check("debris_capped", damage.broken_parts().has(all_parts[3]) and damage.debris_count() == DriveDamage.MAX_DEBRIS and _debris_nodes().size() == DriveDamage.MAX_DEBRIS, "broken=%d debris=%d cap=%d" % [damage.broken_parts().size(), damage.debris_count(), DriveDamage.MAX_DEBRIS])
 	await _hit(820.0)
 	var all_broken: bool = true
-	for id: String in ALL_PARTS:
+	for id: String in all_parts:
 		if not damage.broken_parts().has(id) or not model.is_part_detached(id):
 			all_broken = false
-	_check("all_parts_detached", all_broken and damage.broken_parts().size() == ALL_PARTS.size(), "broken=%s" % str(damage.broken_parts()))
+	_check("all_parts_detached", all_broken and damage.broken_parts().size() == all_parts.size(), "broken=%s" % str(damage.broken_parts()))
 	await _hit(820.0)
 	_check("health_floors_at_zero", damage.health == 0.0 and damage.is_wrecked() and damage.damage_ratio() == 1.0, "health=%.2f" % damage.health)
 	await _hit(820.0)
-	_check("no_negative_health", damage.health == 0.0 and damage.broken_parts().size() == ALL_PARTS.size(), "health=%.2f" % damage.health)
+	_check("no_negative_health", damage.health == 0.0 and damage.broken_parts().size() == all_parts.size(), "health=%.2f" % damage.health)
 	var body_mesh: MeshInstance3D = model.get_node_or_null("Body") as MeshInstance3D
 	_check("body_survives_rebuilds", body_mesh != null and body_mesh.mesh != null and body_mesh.mesh.get_surface_count() > 0 and body_mesh.position == Vector3.ZERO, "surfaces=%d" % (body_mesh.mesh.get_surface_count() if body_mesh != null and body_mesh.mesh != null else 0))
 

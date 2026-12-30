@@ -66,6 +66,9 @@ var _body_bounds: AABB = AABB()
 var _glass_bounds: AABB = AABB()
 var _built: bool = false
 var _detached: Dictionary = {}
+var _dent_base: Array = []
+var _dent_arrays: Array = []
+var _dent_materials: Array = []
 
 
 func _ready() -> void:
@@ -136,7 +139,11 @@ func rebuild() -> void:
 ## world transform, mesh centred on its own bounds, box size and mass.
 ## Unknown or already detached ids return an empty dictionary.
 func detach_part(id: String) -> Dictionary:
-	if not _built or not PART_IDS.has(id) or _detached.has(id):
+	if not _built or _detached.has(id):
+		return {}
+	if _panel_batches(id).size() > 0:
+		return _detach_panel(id)
+	if not PART_IDS.has(id):
 		return {}
 	_detached[id] = true
 	_rebuild_body()
@@ -158,9 +165,12 @@ func detach_part(id: String) -> Dictionary:
 
 ## Puts every detached piece back on the body.
 func restore_parts() -> void:
-	if _detached.is_empty():
+	var had_dents: bool = not _dent_base.is_empty()
+	if _detached.is_empty() and not had_dents:
 		return
 	_detached.clear()
+	if had_dents:
+		_repair_dents()
 	_rebuild_body()
 
 
@@ -281,17 +291,24 @@ func _emit_body(initial: bool) -> void:
 		"chrome": _mat("chrome"),
 		"plate": _mat("plate"),
 	})
-	_build_parts(b)
-	_build_body_details(b)
-	var body: MeshInstance3D = b.instance(self, "Body", BODY_BATCHES)
+	if not _is_artist():
+		_build_parts(b)
+		_build_body_details(b)
+	var body: MeshInstance3D = b.instance(self, "Body", _body_batch_keys(b))
 	if not initial:
 		move_child(body, 0)
 
 
 func _append_batches(b: Builder, batches: Dictionary, materials: Dictionary) -> void:
 	for key: String in batches:
-		if materials.has(key):
-			b.batch(key, materials[key] as Material, batches[key] as Dictionary)
+		var base: String = key
+		var split_at: int = key.find("|")
+		if split_at >= 0:
+			base = key.substr(split_at + 1)
+			if _detached.has(key.substr(0, split_at)):
+				continue
+		if materials.has(base):
+			b.batch(key, materials[base] as Material, batches[key] as Dictionary)
 
 
 ## Extra trim on the baked body: shadow sill, arch flares, door handles, a
@@ -524,7 +541,7 @@ func _build_wheels() -> void:
 		spinner.add_child(tire)
 		_wheel_roots.append(root)
 		_wheel_spinners.append(spinner)
-	if body_style == BodyStyle.PICKUP:
+	if body_style == BodyStyle.PICKUP and not _is_artist():
 		var spare_batches: Dictionary = (_kit.get("wheel_left", {}) as Dictionary).duplicate()
 		spare_batches.erase("rim_dark")
 		var spare: MeshInstance3D = MeshInstance3D.new()
@@ -557,12 +574,13 @@ func _build_lamps() -> void:
 				head_pos = Vector3(head_anchor.x, head_anchor.y, minf(head_anchor.z, _body_bounds.position.z + 0.06))
 			if tail_anchor != Vector3.ZERO:
 				tail_pos = Vector3(tail_anchor.x, tail_anchor.y, maxf(tail_anchor.z, _body_bounds.end.z - 0.06))
+		var trim_scale: float = 0.62 if _is_artist() else 1.0
 		var head_builder: Builder = Builder.new()
-		head_builder.box("lens", _headlight_material, Vector3(0.20, 0.115, 0.04), Vector3.ZERO, Vector3.ZERO, 0.03)
-		head_builder.box("lens", _headlight_material, Vector3(0.10, 0.07, 0.02), Vector3(0.0, 0.0, -0.022), Vector3.ZERO, 0.02)
+		head_builder.box("lens", _headlight_material, Vector3(0.20, 0.115, 0.04) * trim_scale, Vector3.ZERO, Vector3.ZERO, 0.03)
+		head_builder.box("lens", _headlight_material, Vector3(0.10, 0.07, 0.02) * trim_scale, Vector3(0.0, 0.0, -0.022), Vector3.ZERO, 0.02)
 		head_builder.instance(self, "Headlight%s" % suffix, ["lens"]).position = head_pos
 		var tail_builder: Builder = Builder.new()
-		tail_builder.box("lens", _taillight_material, Vector3(0.26, 0.105, 0.04), Vector3.ZERO, Vector3.ZERO, 0.022)
+		tail_builder.box("lens", _taillight_material, Vector3(0.26, 0.105, 0.04) * trim_scale, Vector3.ZERO, Vector3.ZERO, 0.022)
 		tail_builder.instance(self, "TailLight%s" % suffix, ["lens"]).position = tail_pos
 
 
@@ -670,3 +688,182 @@ class Builder:
 		instance_node.mesh = commit(keys)
 		parent.add_child(instance_node)
 		return instance_node
+
+# --- Artist panels and dents -----------------------------------------------
+
+func _is_artist() -> bool:
+	return bool(_kit.get("artist", false))
+
+
+## True when this body can give up `id` as a debris piece.
+func supports_part(id: String) -> bool:
+	if not _built:
+		return false
+	if _is_artist():
+		return _panel_batches(id).size() > 0
+	return PART_IDS.has(id)
+
+
+## Ids this body can lose, in the order damage detaches them.
+func part_ids() -> Array[String]:
+	var ids: Array[String] = []
+	if not _built:
+		return ids
+	if _is_artist():
+		for panel: String in ["door_left", "door_right", "hood", "trunk"]:
+			if _panel_batches(panel).size() > 0:
+				ids.append(panel)
+		return ids
+	return PART_IDS.duplicate()
+
+
+func _body_materials() -> Dictionary:
+	return {
+		"paint": _mat("paint"),
+		"accent": _mat("accent"),
+		"trim": _mat("trim"),
+		"chrome": _mat("chrome"),
+		"plate": _mat("plate"),
+		"amber": _mat("amber"),
+		"dark_glass": _mat("dark_glass"),
+	}
+
+
+func _body_batch_keys(b: Builder) -> Array[String]:
+	var keys: Array[String] = []
+	for k: String in b.tools.keys():
+		keys.append(k)
+	for batch_key: String in BODY_BATCHES:
+		if not keys.has(batch_key):
+			keys.append(batch_key)
+	return keys
+
+
+func _panel_batches(id: String) -> Dictionary:
+	var out: Dictionary = {}
+	var body: Dictionary = _kit.get("body", {}) as Dictionary
+	for key: String in body:
+		if key.begins_with(id + "|"):
+			out[key] = body[key]
+	return out
+
+
+func _detach_panel(id: String) -> Dictionary:
+	var batches: Dictionary = _panel_batches(id)
+	if batches.is_empty():
+		return {}
+	var probe: Builder = Builder.new()
+	_append_batches(probe, batches, _body_materials())
+	var keys: Array[String] = []
+	for batch_key: String in batches.keys():
+		keys.append(batch_key)
+	var mesh: ArrayMesh = probe.commit(keys)
+	if mesh.get_surface_count() == 0:
+		return {}
+	var bounds: AABB = mesh.get_aabb()
+	var center: Vector3 = bounds.get_center()
+	_detached[id] = true
+	_rebuild_body()
+	var shifted: ArrayMesh = _shifted_mesh(mesh, -center)
+	return {
+		"id": id,
+		"mesh": shifted,
+		"transform": global_transform * Transform3D(Basis.IDENTITY, center),
+		"size": Vector3(maxf(bounds.size.x, 0.12), maxf(bounds.size.y, 0.12), maxf(bounds.size.z, 0.12)),
+		"mass": float(PART_MASS.get(id, 4.0)),
+	}
+
+
+func _shifted_mesh(mesh: ArrayMesh, offset: Vector3) -> ArrayMesh:
+	var out: ArrayMesh = ArrayMesh.new()
+	for s: int in range(mesh.get_surface_count()):
+		var arrays: Array = mesh.surface_get_arrays(s)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array
+		for i: int in range(verts.size()):
+			verts[i] += offset
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		out.surface_set_material(s, mesh.surface_get_material(s))
+	return out
+
+
+## Dents the artist body around a local point: vertices inside `radius` are
+## pushed inward along their normal, and the surface normals are regenerated.
+func dent_at(world_point: Vector3, strength: float, radius: float = 1.05) -> void:
+	if not _built or not _is_artist():
+		return
+	var body: MeshInstance3D = get_node_or_null("Body") as MeshInstance3D
+	if body == null or body.mesh == null:
+		return
+	var local_point: Vector3 = body.to_local(world_point)
+	if _dent_base.is_empty():
+		for s: int in range(body.mesh.get_surface_count()):
+			_dent_base.append(body.mesh.surface_get_arrays(s))
+			_dent_materials.append(body.mesh.surface_get_material(s))
+			_dent_arrays.append(null)
+	var depth: float = clampf(strength, 0.0, 1.0) * 0.14
+	var changed: bool = false
+	for s: int in range(body.mesh.get_surface_count()):
+		var cached: Array = _dent_arrays[s] if _dent_arrays[s] != null else (_dent_base[s] as Array).duplicate(true)
+		var verts: PackedVector3Array = cached[Mesh.ARRAY_VERTEX] as PackedVector3Array
+		var normals: PackedVector3Array = cached[Mesh.ARRAY_NORMAL] as PackedVector3Array if cached[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
+		var box: AABB = _verts_box(verts)
+		if box.grow(radius + depth).has_point(local_point) == false:
+			continue
+		for i: int in range(verts.size()):
+			var dist: float = verts[i].distance_to(local_point)
+			if dist < radius:
+				var falloff: float = 1.0 - dist / radius
+				var push: Vector3 = (normals[i] if i < normals.size() else Vector3.UP) * (-depth * falloff * falloff)
+				verts[i] += push
+		cached[Mesh.ARRAY_VERTEX] = verts
+		_dent_arrays[s] = _recomputed(cached)
+		changed = true
+	if changed:
+		_apply_dent_mesh(body)
+
+
+func _recomputed(arrays: Array) -> Array:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array
+	for v: Vector3 in verts:
+		st.add_vertex(v)
+	st.index()
+	st.generate_normals()
+	var mesh: ArrayMesh = st.commit()
+	var out: Array = mesh.surface_get_arrays(0)
+	out[Mesh.ARRAY_TEX_UV] = arrays[Mesh.ARRAY_TEX_UV]
+	return out
+
+
+func _apply_dent_mesh(body: MeshInstance3D) -> void:
+	var mesh: ArrayMesh = ArrayMesh.new()
+	for s: int in range(_dent_arrays.size()):
+		var arrays: Array = _dent_arrays[s] if _dent_arrays[s] != null else (_dent_base[s] as Array)
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		mesh.surface_set_material(s, _dent_materials[s] as Material)
+	body.mesh = mesh
+
+
+func _repair_dents() -> void:
+	_dent_base.clear()
+	_dent_arrays.clear()
+	_dent_materials.clear()
+
+
+func _verts_box(verts: PackedVector3Array) -> AABB:
+	if verts.is_empty():
+		return AABB()
+	var box: AABB = AABB(verts[0], Vector3.ZERO)
+	for v: Vector3 in verts:
+		box = box.expand(v)
+	return box
+
+
+func dented_surfaces() -> int:
+	var count: int = 0
+	for entry: Variant in _dent_arrays:
+		if entry != null:
+			count += 1
+	return count

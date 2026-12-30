@@ -34,6 +34,10 @@ const PARTS: Array[Dictionary] = [
 	{"id": "bumper_front", "threshold": 40.0},
 	{"id": "exhaust", "threshold": 30.0},
 	{"id": "bumper_rear", "threshold": 20.0},
+	{"id": "door_left", "threshold": 80.0},
+	{"id": "door_right", "threshold": 70.0},
+	{"id": "hood", "threshold": 60.0},
+	{"id": "trunk", "threshold": 40.0},
 ]
 ## Handling scales at zero health: weak engine, worn tires, capped top speed
 ## and a steady steering pull. The car still drives.
@@ -45,6 +49,7 @@ const WRECK_SPEED_CAP: float = 0.58
 
 var health: float = MAX_HEALTH
 var car: DriveCar
+var parts: Array[Dictionary] = []
 
 var _broken: Array[String] = []
 var _debris: Array[Dictionary] = []
@@ -58,6 +63,15 @@ func _ready() -> void:
 
 func setup(target: DriveCar) -> void:
 	car = target
+	parts.clear()
+	var model: Node = target.get_node_or_null("Model") if target != null else null
+	for entry: Dictionary in PARTS:
+		var id: String = str(entry["id"])
+		if model != null and model.has_method("supports_part") and not bool(model.call("supports_part", id)):
+			continue
+		parts.append(entry)
+	if parts.is_empty():
+		parts = PARTS.duplicate(true)
 	health = MAX_HEALTH
 	_hit_cooldown = 0.0
 	_broken.clear()
@@ -91,6 +105,7 @@ func apply_hit(strength: float, position: Vector3, kind: String) -> void:
 	_hit_cooldown = HIT_COOLDOWN
 	var weight: float = clampf((strength - MIN_HIT) / maxf(HEAVY_HIT - MIN_HIT, 1.0), 0.0, 1.0)
 	var amount: float = clampf(lerpf(MIN_HIT_DAMAGE, MAX_HIT_DAMAGE, weight) * float(KIND_DAMAGE.get(kind, 1.0)), 0.0, MAX_HIT_DAMAGE)
+	_dent(position, clampf(weight, 0.2, 1.0))
 	_set_health(health - amount, position)
 
 
@@ -130,12 +145,20 @@ func _process(delta: float) -> void:
 func _set_health(value: float, origin: Vector3) -> void:
 	var previous: float = health
 	health = clampf(value, 0.0, MAX_HEALTH)
-	for entry: Dictionary in PARTS:
+	for entry: Dictionary in parts:
 		var threshold: float = float(entry["threshold"])
 		if previous > threshold and health <= threshold:
 			_detach(str(entry["id"]), origin)
 	_apply_handling()
 	health_changed.emit(health)
+
+
+func _dent(at: Vector3, strength: float) -> void:
+	if car == null:
+		return
+	var model: Node = car.get_node_or_null("Model")
+	if model != null and model.has_method("dent_at"):
+		model.call("dent_at", at, strength)
 
 
 func _detach(id: String, origin: Vector3) -> void:

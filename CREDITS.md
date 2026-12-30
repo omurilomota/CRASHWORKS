@@ -37,7 +37,8 @@ trechos de código de terceiros no repositório.
 | Áudio (12 WAVs em `audio/`) | Gravações CC0 / CC-BY 3.0 editadas offline por `tools/generate_audio.py` | Ver seção [Áudio gravado](#áudio-gravado-cc0--cc-by-30) | Licenças e URLs de origem por arquivo na seção abaixo; fontes não ficam no repo, só os WAVs processados |
 | Ícone (`icon.svg`) | SVG vetorial escrito à mão (sol, colina, estrada) | Próprio — MIT | `icon.svg`, sem fontes ou bitmaps embutidos |
 | Malhas 3D (terreno, estradas, construções, vegetação, props, FX, rodas/cabine/lanternas/peças destacáveis dos carros) | Procedurais em runtime (`MeshKit`, `SurfaceTool`, `MultiMesh`, primitivas do Godot) | Próprio — MIT | — |
-| Carroçarias dos carros (`models/cars/kenney/*.glb`) | Kenney Car Kit 3.1, recortado e refeito em `scripts/drive/car_kit.gd` | Kenney — CC0 1.0 | Ver [Kenney Car Kit](#kenney-car-kit-carroçarias-low-poly) abaixo |
+| Carroçarias dos carros (`models/cars/kenney/*.glb`) | Kenney Car Kit 3.1, recortado e refeito em `scripts/drive/car_kit.gd` (van e reserva) | Kenney — CC0 1.0 | Ver [Kenney Car Kit](#kenney-car-kit-carroçarias-low-poly) abaixo |
+| Carroçarias de artista (`models/cars/extra/*.glb`) | 2015 Dodge Challenger (Grzybek), Mitsubishi L200 (Muhammad Reyhan), Sports Hatchback (ReppenThe303), via Poly Pizza; refeitas em `scripts/drive/artist_kit.gd` | CC-BY 3.0 — crédito obrigatório | Ver [Carros de artista (CC-BY 3.0)](#carros-de-artista-cc-by-30) abaixo |
 | Texturas / sprites | Nenhuma em tempo de execução; `models/cars/kenney/Textures/colormap.png` só é lida na importação para classificar as faces do kit | Próprio — MIT / Kenney — CC0 | `find . -name '*.png' -o -name '*.jpg' -o -name '*.webp'` só acha a paleta do kit (fora de `.godot/`) |
 | Fontes | Fonte padrão do tema do Godot (embutida no engine) | Godot Engine — MIT | Nenhum `.ttf`, `.otf` ou `.woff` no repo |
 | UI / HUD | Construída em código (`scripts/ui/hud.gd`, `pause_menu.gd`) com `StyleBoxFlat` | Próprio — MIT | — |
@@ -60,6 +61,41 @@ listados abaixo, que trazem a própria licença em `models/cars/kenney/License.t
 - **Origem:** https://kenney.nl/assets/car-kit — pacote "Car Kit 3.1", 45 assets, baixado em 2026-12-29
 - **Licença:** CC0 1.0 Universal (domínio público) — https://creativecommons.org/publicdomain/zero/1.0/
 - **Modificações:** dos 45 modelos do pacote só entraram as quatro carroçarias usadas pelo jogo (cupê, picape, hatch e van). As malhas não são desenhadas com a textura original: `scripts/drive/car_kit.gd` lê cada `.glb` e a paleta `colormap.png`, reclassifica cada triângulo pela cor da paleta em `paint` / `trim` / `chrome` / `plate` / `glass`, reescala e reposiciona os eixos para casar com o trem de rodagem do jogo (bitola, entre-eixos e raio do pneu de `CarModel`) e reemite os triângulos com os materiais planos da casa. As rodas saem da malha de roda do próprio kit (redimensionada e espelhada); vidros, cabine, lanternas e peças destacáveis (retrovisores, bagageiro, para-choques, escapamento) são geometria própria do OPEN DRIVE.
+
+### Carros de artista (CC-BY 3.0)
+
+Os três modelos entraram em 2026-12-30 para as carrocerias de cupê, picape e
+hatch (a van continua no Kenney Car Kit, CC0). As malhas são reescritas em
+tempo de carga por `scripts/drive/artist_kit.gd`: cada `.glb` é orientado,
+escalado para os entre-eixos e o raio de roda do jogo, tem os materiais
+remapeados para a paleta da casa (`paint`, `trim`, `chrome`, `plate`, `amber`,
+`glass`), os painéis de porta, capô e tampa separados em lotes próprios (para
+amassar e soltar) e as rodas normalizadas para o pneu do jogo.
+
+- **2015 Dodge Challenger** — `models/cars/extra/challenger.glb`
+  - **Autor:** Grzybek
+  - **Origem:** https://poly.pizza/m/1jB8I4t5w4
+  - **Licença:** CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/)
+  - **Modificações:** orientação, escala, remapeamento de materiais, divisão de painéis e normalização das rodas, como descrito acima.
+- **Mitsubishi L200** — `models/cars/extra/l200.glb`
+  - **Autor:** Muhammad Reyhan
+  - **Origem:** https://poly.pizza/m/4qjS9tFhsJg
+  - **Licença:** CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/)
+  - **Modificações:** as mesmas do modelo acima (materiais classificados por nome/cor).
+- **Sports Hatchback** — `models/cars/extra/hatch.glb`
+  - **Autor:** ReppenThe303
+  - **Origem:** https://poly.pizza/m/DobtD8JyoW
+  - **Licença:** CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/)
+  - **Modificações:** as mesmas do modelo acima (rodas compostas por aro + pneu do próprio arquivo).
+
+Crédito obrigatório (CC-BY 3.0): *"2015 Dodge Challenger" por Grzybek,
+"Mitsubishi L200" por Muhammad Reyhan e "Sports Hatchback" por ReppenThe303,
+via Poly Pizza, licença CC-BY 3.0, com as modificações listadas.*
+
+Observação de marca: o jogo não usa nomes de montadora nem logotipos — os
+carros aparecem como "Coupé", "Pickup" e "Hatch". Antes de uma build pública
+com uso comercial, vale reavaliar se os modelos reconhecíveis de veículos reais
+são aceitáveis para a política de marca do projeto (item 4 da política acima).
 
 ## Áudio gravado (CC0 / CC-BY 3.0)
 

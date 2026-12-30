@@ -35,6 +35,11 @@ static func bake(style_id: String, wheel_mounts: Array[Vector3], wheel_radius: f
 	var key: String = "%s|%.3f|%.3f|%.3f" % [style_id, wheel_radius, rest_length, half_width]
 	if _cache.has(key):
 		return _cache[key] as Dictionary
+	if ArtistKit.has_model(style_id):
+		var artist: Dictionary = ArtistKit.bake(style_id, wheel_mounts, wheel_radius, rest_length)
+		if not artist.is_empty():
+			_cache[key] = artist
+			return artist
 	if not KIT_MODELS.has(style_id):
 		return {}
 	var scene: PackedScene = load(KIT_DIR + str(KIT_MODELS[style_id])) as PackedScene
