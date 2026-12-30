@@ -21,14 +21,14 @@ templates Web 4.8 instalados, Node 24, Chrome instalado, Python 3.14.
 | Atmosfera (perfis, transição, nuvens, F6) | `test/atmosphere_runner.tscn` | `ATMOSPHERE_FAILURES=0` (39 checks) |
 | Clima (presets, aderência, poças, neve, emissores) | `test/weather_runner.tscn` | `WEATHER_FAILURES=0` (36 checks) |
 | Regiões + menu inicial + seletor de carro | `test/region_runner.tscn` | `REGION_FAILURES=0` (26 checks) |
-| Trânsito (spawn, faixa, frenagem, retomada, reset) | `test/traffic_runner.tscn` | `TRAFFIC_FAILURES=0` (23 checks) |
+| Trânsito (spawn, faixa, frenagem, retomada, reset) | `test/traffic_runner.tscn` | `TRAFFIC_FAILURES=0` (24 checks) |
 | Dano (impactos, peças, penalidades, conserto, HUD) | `test/damage_runner.tscn` | `DAMAGE_FAILURES=0` (37 checks) |
-| Deslize (combo, multiplicador, banco, recorde, HUD) | `test/drift_runner.tscn` | `DRIFT_FAILURES=0` (22 checks) |
+| Deslize (combo, multiplicador, banco, recorde, HUD) | `test/drift_runner.tscn` | `DRIFT_FAILURES=0` (24 checks) |
 | Pesquisa do mundo infinito (bench headless) | `test/bench_infinite_headless.tscn` | `INFINITE_BENCH_FAILURES=0` (45 checks) |
 | Bench em janela do mundo infinito | `godot --path . --resolution 1280x720 test/bench_infinite_window.tscn` | `BENCH_FAILURES=0` — 100 FPS, 49 draws (7×7), 37 draws em streaming, 6,2 µs/raycast, pior frame de trabalho 6,30 ms |
 | Desempenho em janela real (1280×720, jogo completo) | `godot --path . --resolution 1280x720 test/perf_runner.tscn` | `PERF_FAILURES=0` — 100,0 FPS, máx. 343 draw calls, 623 objetos, 13 corpos ativos, física média 0,84 ms (máx. 5,76 ms) |
 | Capturas em janela real | `test/capture_runner.tscn -- --out=...` | 6 PNGs, 77 FPS, 248 draw calls, carro a 49 km/h |
-| Checagens estáticas | `python tools/validate.py` | `VALIDATE_FAILURES=0 (checks=167)` |
+| Checagens estáticas | `python tools/validate.py` | `VALIDATE_FAILURES=0 (checks=169)` |
 | Export Web release | `--export-release "Web" build/index.html` | `index.pck` (~911 KB), `index.wasm` (~30,5 MB) |
 | Navegador real | Chrome headless + CDP (`web_check.mjs`) contra `tools/serve_web.py` | WebGL2 Compatibility; 0 exceções; menu (4 seletores), direção, câmera, resize 900×600, pausa e reset |
 | Export Windows | `--export-release "Windows Desktop" build/windows/open_drive.exe` | executável único (~100 MB) gerado |
@@ -44,8 +44,16 @@ templates Web 4.8 instalados, Node 24, Chrome instalado, Python 3.14.
   (`vale_sereno` em z=0, `alta_montanha` em z=300, `costa_dourada` em z=-1660);
   relevo da Alta Montanha > Costa Dourada em mais de 0,6 m na vizinhança do
   spawn; altura média alpina > 1,3× a da costa no módulo.
-- Clima no mundo novo: chuva → `asphalt_wet` e poças +45%; neve → `snow`,
-  tintura do terreno `(0.86, 0.90, 0.98)`; limpar restaura tudo.
+- Clima no mundo novo: chuva → `asphalt_wet` e poças +45%; neve → `snow` no
+  nome da superfície e terreno coberto pelo shader `terrain_snow.gdshader`
+  (`snow_level=1.0` mistura 88% de branco sobre a cor do bioma); limpar
+  restaura tudo. Pedido de revisão atendido: a neve é geometria/vel vetorial
+  real do terreno, não só um nó invisível.
+- Revisão (rodada 1) corrigida: trânsito respeita jogador em z negativo (Costa
+  Dourada), deslize pontua nos dois sentidos (slip assinado vira módulo),
+  neve visível no terreno, rótulos de mudo atualizam ao alternar, e
+  `region_runner`/`audio_runner` não pulam mais checagens por erro de cast ou
+  por falta de `await`.
 
 ### Números da física (`physics_runner`, asfalto plano, 60 Hz)
 
@@ -87,7 +95,9 @@ combo soma sem repetir o aviso de recorde; colisão encurta a janela de graça.
 
 - `~/.capy/work/w4/fair_2.png` — estrada infinita com trânsito, nuvens novas,
   props às margens e puddle na pista.
-- `~/.capy/work/w4/alpine_2.png` — Alta Montanha com neve (câmera do capô).
+- `~/.capy/work/w4/snowfix_2.png` — Alta Montanha com neve depois do shader de
+  neve (chão branco, árvores nevadas).
+- `~/.capy/work/w4/alpine_2.png` — Alta Montanha com neve antes do shader.
 - `~/.capy/work/w4/coast_1.png` — Costa Dourada (câmera ampla).
 - `~/.capy/work/web5/web_driving_2.png` — o mesmo mundo rodando no Chrome (WebGL2).
 - Evidências das fases anteriores continuam em `~/.capy/work/{cars4,w3,w3b,damage,traffic,atm3,web4}`.

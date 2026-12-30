@@ -22,12 +22,10 @@ var props: DriveProps
 var scenery: Node3D = null
 var buildings: Node3D = null
 var puddles: Array[Dictionary] = []
-var terrain_material: StandardMaterial3D
+var terrain_material: ShaderMaterial
 var _built: bool = false
 var _weather_wet: float = 0.0
 var _weather_snow: float = 0.0
-var _snow_cover: MeshInstance3D
-var _snow_material: StandardMaterial3D
 var _clouds: MultiMeshInstance3D
 var _cloud_bases: Array[Vector3] = []
 var _cloud_yaws: Array[float] = []
@@ -209,35 +207,12 @@ func set_weather(wet: float, snow: float) -> void:
 	if props != null:
 		props.set_weather_puddles(_weather_wet, _weather_snow)
 	if infinite != null:
+		infinite.set_wet_level(_weather_wet)
 		infinite.set_snow_level(_weather_snow)
-	if terrain_material != null:
-		terrain_material.roughness = lerpf(0.96, 0.68, _weather_wet) if _weather_snow <= 0.002 else lerpf(0.96, 0.78, _weather_snow)
-	if _weather_snow > 0.002:
-		_ensure_snow_cover()
-		_snow_cover.visible = true
-		_snow_material.albedo_color.a = _weather_snow * 0.92
-	elif _snow_cover != null:
-		_snow_cover.visible = false
 
 
 func weather_levels() -> Vector2:
 	return Vector2(_weather_wet, _weather_snow)
-
-
-func _ensure_snow_cover() -> void:
-	if _snow_cover != null:
-		return
-	_snow_material = StandardMaterial3D.new()
-	_snow_material.albedo_color = Color(0.93, 0.95, 1.0, 0.0)
-	_snow_material.roughness = 0.9
-	_snow_material.metallic = 0.0
-	_snow_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_snow_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_snow_material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
-	_snow_cover = MeshInstance3D.new()
-	_snow_cover.name = "SnowCover"
-	_snow_cover.visible = false
-	add_child(_snow_cover)
 
 
 func register_puddle(center: Vector3, radii: Vector2, angle: float) -> void:

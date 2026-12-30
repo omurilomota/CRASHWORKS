@@ -247,11 +247,11 @@ func _run_biomes() -> void:
 
 func _run_snow() -> void:
 	world.set_snow_level(1.0)
-	var snowy: Color = world.terrain_material.albedo_color
-	_check("snow_tints_terrain", world.snow_level == 1.0 and not snowy.is_equal_approx(Color.WHITE), "tint=%s" % str(snowy))
+	var snowy: float = float(world.terrain_material.get_shader_parameter("snow_level"))
+	_check("snow_tints_terrain", world.snow_level == 1.0 and is_equal_approx(snowy, 1.0), "shader snow=%.2f" % snowy)
 	world.set_snow_level(0.0)
-	var clear: Color = world.terrain_material.albedo_color
-	_check("clear_restores_terrain", world.snow_level == 0.0 and clear.is_equal_approx(Color.WHITE), "tint=%s" % str(clear))
+	var clear: float = float(world.terrain_material.get_shader_parameter("snow_level"))
+	_check("clear_restores_terrain", world.snow_level == 0.0 and is_zero_approx(clear), "shader snow=%.2f" % clear)
 
 
 func _run_physics() -> void:

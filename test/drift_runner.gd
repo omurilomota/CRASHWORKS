@@ -55,6 +55,17 @@ func _run_logic() -> void:
 	var second_second: float = drift.pending - before
 	_check("combo_escalates", second_second > one_second * 1.2, "%.1f -> %.1f per second" % [one_second, second_second])
 
+	# A slide to the other side (negative slip) scores the same way.
+	var mirrored: DriftScore = DriftScore.new()
+	add_child(mirrored)
+	for i: int in range(60):
+		mirrored._step(45.0, -20.0, 4, 1.0 / 60.0)
+	_check("mirrored_slide_scores", mirrored.active and absf(mirrored.pending - one_second) < 1.0, "pending=%.1f vs %.1f" % [mirrored.pending, one_second])
+	for i: int in range(90):
+		mirrored._step(45.0, -20.0, 4, 1.0 / 60.0)
+	_check("mirrored_slide_keeps_combo", mirrored.active and mirrored.multiplier > 2.5, "x%.2f" % mirrored.multiplier)
+	mirrored.queue_free()
+
 	# A quick correction inside the grace window keeps the combo alive.
 	for i: int in range(30):
 		drift._step(45.0, 1.0, 4, 1.0 / 60.0)

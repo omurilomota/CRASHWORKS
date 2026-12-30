@@ -205,3 +205,21 @@ func _run() -> void:
 	for i: int in range(traffic.car_count):
 		moving_again = moving_again and traffic.speed_of(i) > 1.5 and _lane_error(traffic.body_of(i).global_position) < 0.15
 	_check("restarts_after_reset", moving_again, "all cars accelerating in lane")
+
+	# Negative road coordinates (Costa Dourada starts near z = -1660): a player
+	# parked in the lane is still respected.
+	car.reset_to(traffic.lane_transform(-200.0))
+	traffic.setup(world, car, 4)
+	await _wait(0.5)
+	var neg_stop_z: float = float(_project(traffic.body_of(0).global_position)["s"]) + 20.0
+	car.reset_to(traffic.lane_transform(neg_stop_z))
+	var neg_elapsed: float = 0.0
+	var neg_stopped: bool = false
+	while neg_elapsed < 6.0:
+		await _wait(0.1)
+		neg_elapsed += 0.1
+		if traffic.speed_of(0) < 0.4:
+			neg_stopped = true
+			break
+	var neg_player_z: float = float(_project(car.global_position)["s"])
+	_check("negative_z_yields", neg_stopped and neg_player_z < -100.0 and traffic.collision_count == 0, "player z=%.0f stopped=%s at %.1f s" % [neg_player_z, str(neg_stopped), neg_elapsed])

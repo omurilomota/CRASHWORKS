@@ -41,7 +41,7 @@ func _run_checks() -> void:
 	_check("world_default_region", world.region_id == "vale_sereno", world.region_id)
 	var palettes: Array = world.infinite._palettes
 	var vale_palette: Dictionary = palettes[InfiniteBiomeField.IDS.find("vale_sereno")] as Dictionary
-	_check("scenery_pine_palette", (vale_palette["pine"] as Color).is_equal_approx(DriveRegion.colors("vale_sereno", "pine_foliage")[0]))
+	_check("scenery_pine_palette", ((vale_palette["pine"] as Array)[0] as Color).is_equal_approx(DriveRegion.colors("vale_sereno", "pine_foliage")[0]))
 	_check("terrain_grass_palette", (vale_palette["grass_a"] as Color).is_equal_approx(DriveRegion.color("vale_sereno", "grass_a") as Color))
 	_check("region_default_atmosphere", world.atmosphere.current_profile == "golden", world.atmosphere.current_profile)
 
@@ -125,7 +125,7 @@ func _run_second_region() -> void:
 	var alpine_spawn: Vector3 = world.spawn_position()
 	_check("alpine_spawn_in_biome", world.infinite.biome_at(alpine_spawn.x, alpine_spawn.z) == "alta_montanha", world.infinite.biome_at(alpine_spawn.x, alpine_spawn.z))
 	var alpine_palette: Dictionary = world.infinite._palettes[InfiniteBiomeField.IDS.find("alta_montanha")] as Dictionary
-	_check("alpine_pine_palette", (alpine_palette["pine"] as Color).is_equal_approx(DriveRegion.colors("alta_montanha", "pine_foliage")[0]))
+	_check("alpine_pine_palette", ((alpine_palette["pine"] as Array)[0] as Color).is_equal_approx(DriveRegion.colors("alta_montanha", "pine_foliage")[0]))
 	_check("alpine_ground_palette", (alpine_palette["grass_a"] as Color).is_equal_approx(DriveRegion.color("alta_montanha", "grass_a") as Color))
 	var alpine_relief: float = _relief_near(world, alpine_spawn)
 	Settings.region_id = "costa_dourada"

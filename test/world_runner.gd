@@ -147,13 +147,13 @@ func _run() -> void:
 	_check("rain_grows_puddles", wet_puddle > base_radius.x * 1.2, "radius=%.2f -> %.2f" % [base_radius.x, wet_puddle])
 	world.set_weather(0.0, 1.0)
 	var snow_surface: String = world.surface_for(road_center, "grass")
-	var tinted: Color = infinite.terrain_material.albedo_color
+	var snowy_ground: float = float(infinite.terrain_material.get_shader_parameter("snow_level"))
 	_check("snow_covers_surfaces", snow_surface == "snow", "surface=%s" % snow_surface)
-	_check("snow_tints_terrain", infinite.snow_level == 1.0 and not tinted.is_equal_approx(Color.WHITE), "tint=%s" % str(tinted))
+	_check("snow_covers_ground", infinite.snow_level == 1.0 and is_equal_approx(snowy_ground, 1.0), "shader snow=%.2f" % snowy_ground)
 	world.set_weather(0.0, 0.0)
 	var dry_surface: String = world.surface_for(road_center, "grass")
-	var clear: Color = infinite.terrain_material.albedo_color
-	_check("clear_restores_world", dry_surface == "asphalt" and infinite.snow_level == 0.0 and clear.is_equal_approx(Color.WHITE), "surface=%s tint=%s" % [dry_surface, str(clear)])
+	var clear_ground: float = float(infinite.terrain_material.get_shader_parameter("snow_level"))
+	_check("clear_restores_world", dry_surface == "asphalt" and infinite.snow_level == 0.0 and is_zero_approx(clear_ground), "surface=%s shader snow=%.2f" % [dry_surface, clear_ground])
 
 	# Sun, environment and atmosphere exist.
 	_check("sun_and_environment", world.sun != null and world.environment != null and world.atmosphere != null, "light=%s" % str(world.sun != null))

@@ -42,7 +42,7 @@ func reset_run() -> void:
 func update_state(car: DriveCar, delta: float) -> void:
 	if car == null or delta <= 0.0:
 		return
-	var slip_deg: float = rad_to_deg(car.slip_angle) if car.grounded_count > 0 else 0.0
+	var slip_deg: float = rad_to_deg(absf(car.slip_angle)) if car.grounded_count > 0 else 0.0
 	_step(absf(car.forward_speed()) * 3.6, slip_deg, car.grounded_count, delta)
 
 
@@ -51,13 +51,14 @@ func update_state(car: DriveCar, delta: float) -> void:
 func _step(speed_kmh: float, slip_deg: float, grounded: int, delta: float) -> void:
 	if delta <= 0.0:
 		return
-	var drifting: bool = grounded >= 2 and speed_kmh >= MIN_SPEED_KMH and slip_deg >= MIN_SLIP_DEG
+	var slip: float = absf(slip_deg)
+	var drifting: bool = grounded >= 2 and speed_kmh >= MIN_SPEED_KMH and slip >= MIN_SLIP_DEG
 	if drifting:
 		active = true
 		_grace = GRACE_SECONDS
 		_hang += delta
 		multiplier = clampf(1.0 + _hang / MULTIPLIER_STEP, 1.0, MAX_MULTIPLIER)
-		var slip_factor: float = clampf(slip_deg / SLIP_FOR_FULL_POINTS, 0.0, 1.6)
+		var slip_factor: float = clampf(slip / SLIP_FOR_FULL_POINTS, 0.0, 1.6)
 		pending += speed_kmh * slip_factor * POINTS_PER_SECOND * 0.1 * multiplier * delta
 	elif active:
 		_grace -= delta

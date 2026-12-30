@@ -135,21 +135,23 @@ func lane_transform(progress: float) -> Transform3D:
 func _physics_process(delta: float) -> void:
 	if _cars.is_empty():
 		return
-	var player_s: float = -1.0
+	var player_s: float = 0.0
 	var player_z: float = 0.0
+	var player_in_lane: bool = false
 	if _player != null and is_instance_valid(_player):
 		var coord: Dictionary = _project(_player.global_position)
 		if bool(coord["valid"]):
 			player_z = float(coord["s"])
 			if absf(float(coord["lateral"]) - LANE_OFFSET) <= PLAYER_LANE_REACH:
 				player_s = player_z
+				player_in_lane = true
 	for i: int in range(_cars.size()):
 		var car: TrafficCar = _cars[i]
 		var target: float = car.cruise
 		var ahead: float = _next_gap(i)
 		if ahead < INF:
 			target = minf(target, _approach_speed(ahead, target))
-		if player_s >= 0.0:
+		if player_in_lane:
 			var player_gap: float = player_s - car.progress
 			if player_gap > 0.0:
 				target = minf(target, _approach_speed(player_gap, target))

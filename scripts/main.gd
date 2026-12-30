@@ -249,6 +249,8 @@ func cycle_camera() -> void:
 
 func toggle_mute() -> void:
 	Settings.set_muted(not Settings.muted)
+	hud.set_muted(Settings.muted)
+	pause_menu.set_muted(Settings.muted)
 	AudioManager.play_ui()
 
 

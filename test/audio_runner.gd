@@ -15,7 +15,7 @@ var failures: int = 0
 
 
 func _ready() -> void:
-	_run()
+	await _run()
 	print("AUDIO_FAILURES=%d" % failures)
 	get_tree().quit(0 if failures == 0 else 1)
 

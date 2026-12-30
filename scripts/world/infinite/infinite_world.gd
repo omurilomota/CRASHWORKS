@@ -4,7 +4,7 @@ extends Node3D
 ## blending and a 5x5 ring of deterministic chunks streamed around a focus.
 
 const BIOME_COUNT: int = 3
-const DRY_TINT: Color = Color(0.86, 0.90, 0.98)
+const TERRAIN_SHADER: Shader = preload("res://scripts/world/infinite/terrain_snow.gdshader")
 
 var chunk_size: float = 96.0
 var cells: int = 16
@@ -14,7 +14,7 @@ var snow_level: float = 0.0
 var road: InfiniteRoadField = InfiniteRoadField.new()
 var biome_field: InfiniteBiomeField = InfiniteBiomeField.new()
 
-var terrain_material: StandardMaterial3D
+var terrain_material: ShaderMaterial
 var asphalt_material: StandardMaterial3D
 var dirt_material: StandardMaterial3D
 var line_material: StandardMaterial3D
@@ -54,11 +54,10 @@ func _setup() -> void:
 			"pine": DriveRegion.colors(biome_id, "pine_foliage"),
 			"oak": DriveRegion.colors(biome_id, "oak_foliage"),
 		})
-	terrain_material = StandardMaterial3D.new()
-	terrain_material.vertex_color_use_as_albedo = true
-	terrain_material.roughness = 0.96
-	terrain_material.metallic = 0.0
-	terrain_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	terrain_material = ShaderMaterial.new()
+	terrain_material.shader = TERRAIN_SHADER
+	terrain_material.set_shader_parameter("snow_level", 0.0)
+	terrain_material.set_shader_parameter("wet_level", 0.0)
 	asphalt_material = ProcTex.material("asphalt").duplicate() as StandardMaterial3D
 	asphalt_material.albedo_color = Color("69707a")
 	dirt_material = ProcTex.material("dirt").duplicate() as StandardMaterial3D
@@ -135,8 +134,13 @@ func chunk_node(c: Vector2i) -> Node3D:
 func set_snow_level(level: float) -> void:
 	snow_level = clampf(level, 0.0, 1.0)
 	if terrain_material != null:
-		terrain_material.albedo_color = Color.WHITE.lerp(DRY_TINT, snow_level)
-		terrain_material.roughness = lerpf(0.96, 0.78, snow_level)
+		terrain_material.set_shader_parameter("snow_level", snow_level)
+
+
+## Rain darkens and glosses the ground; snow takes over the top of the blend.
+func set_wet_level(level: float) -> void:
+	if terrain_material != null:
+		terrain_material.set_shader_parameter("wet_level", clampf(level, 0.0, 1.0))
 
 
 ## Terrain math -------------------------------------------------------------

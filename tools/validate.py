@@ -36,6 +36,7 @@ REQUIRED = [
     "scripts/world/infinite/biome_field.gd",
     "scripts/world/infinite/chunk_builder.gd",
     "scripts/world/infinite/road_proxy.gd",
+    "scripts/world/infinite/terrain_snow.gdshader",
     "scripts/world/region.gd",
     "scripts/drive/car_kit.gd",
     "models/cars/kenney/sedan-sports.glb",
@@ -239,6 +240,8 @@ def main() -> int:
     ok("infinite_streaming_in_main", "stream_update(car.global_position)" in read("scripts/main.gd"))
     ok("infinite_biomes_change", all(f'"{biome}"' in read("scripts/world/infinite/biome_field.gd") for biome in ["vale_sereno", "alta_montanha", "costa_dourada"]) and "biome_at(" in read("scripts/world/infinite/biome_field.gd"))
     ok("infinite_cloud_layer", "CloudInstances" in world_text and "_place_clouds" in world_text)
+    snow_shader = read("scripts/world/infinite/terrain_snow.gdshader")
+    ok("snow_terrain_shader", "snow_level" in snow_shader and "mix(" in snow_shader and "COLOR.rgb" in snow_shader and "set_wet_level" in read("scripts/world/infinite/infinite_world.gd"))
     ok("cars_use_car_kit", "CarKit" in read("scripts/drive/car_model.gd"))
     drift = read("scripts/drive/drift_score.gd")
     ok("drift_scoring", "MIN_SLIP_DEG" in drift and "multiplier" in drift and "banked.emit(" in drift)
