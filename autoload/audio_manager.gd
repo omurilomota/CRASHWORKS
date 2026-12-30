@@ -1,6 +1,7 @@
 extends Node
 ## Audio playback for OPEN DRIVE. Only imported WAV streams are used at
-## runtime; the sounds are synthesised offline by tools/generate_audio.py.
+## runtime; the sounds are recorded CC0/CC-BY samples prepared offline by
+## tools/generate_audio.py (sources in CREDITS.md).
 
 const SFX_FILES: Dictionary = {
 	"thud": "res://audio/thud.wav",
@@ -135,7 +136,7 @@ func update_weather(rain: float, snow: float, delta: float) -> void:
 func update_drive(rpm_ratio: float, load_value: float, speed_kmh: float, skid: float, offroad: bool, grounded: bool, delta: float) -> void:
 	if not unlocked:
 		return
-	var target_pitch: float = lerpf(0.62, 1.98, clampf(rpm_ratio, 0.0, 1.0))
+	var target_pitch: float = lerpf(0.68, 1.92, clampf(rpm_ratio, 0.0, 1.0))
 	_engine_pitch = lerpf(_engine_pitch, target_pitch, clampf(delta * 5.0, 0.0, 1.0))
 	var engine_target: float = -24.0 + clampf(load_value, 0.0, 1.0) * 6.0 + clampf(rpm_ratio, 0.0, 1.0) * 5.0 + _weather_muffle_db
 	var wind_target: float = -36.0 + clampf(speed_kmh / 140.0, 0.0, 1.0) * 21.0 + _weather_muffle_db
@@ -150,7 +151,7 @@ func update_drive(rpm_ratio: float, load_value: float, speed_kmh: float, skid: f
 	_gravel_db = lerpf(_gravel_db, gravel_target, k)
 	_apply_loop("engine", _engine_db, _engine_pitch)
 	_apply_loop("wind", _wind_db, 1.0)
-	_apply_loop("skid", _skid_db, 0.85)
+	_apply_loop("skid", _skid_db, 0.95)
 	_apply_loop("gravel", _gravel_db, 1.0)
 
 
