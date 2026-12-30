@@ -171,7 +171,8 @@ func _process(delta: float) -> void:
 		car.skid_level,
 		_is_offroad(),
 		car.grounded_count > 0,
-		delta
+		delta,
+		car.current_gear
 	)
 	drift.update_state(car, delta)
 	hud.set_speed(car.speed_kmh())

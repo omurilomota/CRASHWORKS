@@ -97,7 +97,7 @@ func _flat_button(text_value: String, min_size: Vector2, font_size: int = 18) ->
 
 
 func _build_speed() -> void:
-	_speed_label = _label("0", 54)
+	_speed_label = _label("0", 32)
 	_speed_label.anchor_left = 0.0
 	_speed_label.anchor_top = 1.0
 	_speed_label.anchor_right = 0.0

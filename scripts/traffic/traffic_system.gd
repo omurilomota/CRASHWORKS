@@ -26,10 +26,14 @@ const HARD_BRAKING: float = 8.5
 const PLAYER_LANE_REACH: float = 2.2
 const START_GAP: float = 42.0
 const SPAWN_SPACING: float = 26.0
-const RECYCLE_BEHIND: float = 240.0
-const RECYCLE_AHEAD: float = 340.0
-const SPAWN_AHEAD: float = 240.0
-const SPAWN_BEHIND: float = 200.0
+const RECYCLE_BEHIND: float = 250.0
+const RECYCLE_AHEAD: float = 900.0
+const SPAWN_AHEAD: float = 900.0
+const SPAWN_BEHIND: float = 300.0
+## A car this far behind the player speeds up to catch up instead of being
+## popped in ahead of the camera.
+const CATCH_UP_GAP: float = 45.0
+const CATCH_UP_SPEED: float = 31.0
 const MAX_CARS: int = 8
 const RIDE_HEIGHT: float = 0.645
 const WHEEL_RADIUS: float = 0.34
@@ -140,7 +144,9 @@ func _physics_process(delta: float) -> void:
 	var player_s: float = 0.0
 	var player_z: float = 0.0
 	var player_in_lane: bool = false
+	var player_speed: float = 0.0
 	if _player != null and is_instance_valid(_player):
+		player_speed = maxf(0.0, _player.forward_speed())
 		var coord: Dictionary = _project(_player.global_position)
 		if bool(coord["valid"]):
 			player_z = float(coord["s"])
@@ -150,6 +156,8 @@ func _physics_process(delta: float) -> void:
 	for i: int in range(_cars.size()):
 		var car: TrafficCar = _cars[i]
 		var target: float = car.cruise
+		if player_z - car.progress > CATCH_UP_GAP:
+			target = clampf(maxf(car.cruise, player_speed + 2.5), car.cruise, CATCH_UP_SPEED)
 		var ahead: float = _next_gap(i)
 		if ahead < INF:
 			target = minf(target, _approach_speed(ahead, target))
@@ -175,7 +183,7 @@ func _physics_process(delta: float) -> void:
 ## traffic stays around without popping in front of the camera.
 func _recycle(car: TrafficCar, player_z: float) -> void:
 	if car.progress < player_z - RECYCLE_BEHIND:
-		car.progress = player_z + SPAWN_AHEAD + float(car.index) * SPAWN_SPACING
+		car.progress = player_z - SPAWN_BEHIND - float(car.index) * SPAWN_SPACING
 		car.speed = car.cruise
 	elif car.progress > player_z + RECYCLE_AHEAD:
 		car.progress = player_z - SPAWN_BEHIND - float(car.index) * SPAWN_SPACING

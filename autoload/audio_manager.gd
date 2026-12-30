@@ -37,6 +37,8 @@ var sfx_cursor: int = 0
 var unlocked: bool = false
 var driving_paused: bool = false
 var _engine_pitch: float = 0.7
+var _last_gear: int = 1
+var _shift_dip: float = 0.0
 var _engine_db: float = -60.0
 var _wind_db: float = -60.0
 var _skid_db: float = -60.0
@@ -106,7 +108,7 @@ func unlock() -> void:
 		var player: AudioStreamPlayer = loop_players[key] as AudioStreamPlayer
 		if player.stream != null and not player.playing:
 			player.play()
-	_ambient_db = -8.0
+	_ambient_db = -14.0
 	(loop_players["ambient"] as AudioStreamPlayer).volume_db = _ambient_db
 
 
@@ -133,12 +135,18 @@ func update_weather(rain: float, snow: float, delta: float) -> void:
 	_apply_loop("snow", _snow_db, 1.0)
 
 
-func update_drive(rpm_ratio: float, load_value: float, speed_kmh: float, skid: float, offroad: bool, grounded: bool, delta: float) -> void:
+func update_drive(rpm_ratio: float, load_value: float, speed_kmh: float, skid: float, offroad: bool, grounded: bool, delta: float, gear: int = 1) -> void:
 	if not unlocked:
 		return
-	var target_pitch: float = lerpf(0.68, 1.92, clampf(rpm_ratio, 0.0, 1.0))
-	_engine_pitch = lerpf(_engine_pitch, target_pitch, clampf(delta * 5.0, 0.0, 1.0))
-	var engine_target: float = -24.0 + clampf(load_value, 0.0, 1.0) * 6.0 + clampf(rpm_ratio, 0.0, 1.0) * 5.0 + _weather_muffle_db
+	var rpm: float = clampf(rpm_ratio, 0.0, 1.0)
+	var speed_factor: float = clampf(speed_kmh / 115.0, 0.0, 1.0)
+	if gear != _last_gear:
+		_last_gear = gear
+		_shift_dip = 1.0
+	_shift_dip = maxf(0.0, _shift_dip - delta * 2.4)
+	var target_pitch: float = (0.58 + rpm * 0.95 + speed_factor * 0.32) * (1.0 - _shift_dip * 0.22)
+	_engine_pitch = lerpf(_engine_pitch, target_pitch, clampf(delta * 7.0, 0.0, 1.0))
+	var engine_target: float = -25.0 + clampf(load_value, 0.0, 1.0) * 5.5 + rpm * 4.0 + speed_factor * 3.0 + _weather_muffle_db
 	var wind_target: float = -36.0 + clampf(speed_kmh / 140.0, 0.0, 1.0) * 21.0 + _weather_muffle_db
 	var skid_target: float = -60.0 if skid < 0.05 else -34.0 + clampf(skid, 0.0, 1.0) * 24.0 + _weather_muffle_db
 	var gravel_target: float = -60.0

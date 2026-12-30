@@ -31,7 +31,7 @@ SOURCES: dict[str, tuple[str, str]] = {
     "skid": ("https://opengameart.org/sites/default/files/tires_squal_loop.wav", "tires_squal_loop.wav"),
     "wind_zip": ("https://opengameart.org/sites/default/files/wind.zip", "wind.zip"),
     "gravel": ("https://cdn.freesound.org/previews/341/341069_3366749-hq.mp3", "gravel_road_341069.mp3"),
-    "ambient": ("https://opengameart.org/sites/default/files/park_ambience_birds.wav", "park_ambience_birds.wav"),
+
     "water_zip": ("https://opengameart.org/sites/default/files/water-splash-slime-sfx.zip", "water-splash-slime-sfx.zip"),
     "impact_zip": (
         "https://raw.githubusercontent.com/mge372585-png/kenney-audio-packs/HEAD/kenney_impact-sounds.zip",
@@ -166,9 +166,8 @@ def build() -> dict[str, np.ndarray]:
     soft_wind = lowpass(resample(soft_wind, soft_wind_rate), RATE, 380.0)
     gravel, gravel_rate = load(fetch("gravel"))
     gravel = resample(gravel[int(0.15 * gravel_rate) :], gravel_rate)
-    ambience, ambience_rate = load(fetch("ambient"))
-    ambience = ambience[int(345.0 * ambience_rate) :]
-    ambience = resample(ambience, ambience_rate)
+    # Open-air bed without birds: soft wind under a second low-pass.
+    ambience = lowpass(lowpass(soft_wind, RATE, 700.0), RATE, 400.0)
     rain, rain_rate = load(member("water_zip", "loop_rain.ogg"))
     rain = resample(rain, rain_rate)
     splash, splash_rate = load(member("water_zip", "splash_08.ogg"))
@@ -184,7 +183,7 @@ def build() -> dict[str, np.ndarray]:
         "skid_loop": loopify(skid, 2.0, 0.25, 0.75),
         "wind_loop": loopify(wind, 3.0, 0.40, 0.55),
         "gravel_loop": loopify(gravel, 2.5, 0.20, 0.70),
-        "ambient_loop": loopify(ambience, 6.0, 0.75, 0.55),
+        "ambient_loop": loopify(ambience, 6.0, 0.60, 0.38),
         "rain_loop": loopify(rain, 3.5, 0.30, 0.65),
         "snow_loop": loopify(soft_wind, 3.0, 0.50, 0.50),
         "splash": one_shot(splash, splash_rate, 0.60, 0.85),
