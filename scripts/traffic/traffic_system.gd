@@ -78,6 +78,24 @@ const F1_GAP_SCALE: float = 0.7
 const F1_SHELL_SCALE: Vector3 = Vector3(1.12, 0.84, 1.08)
 const F1_SHELL_OFFSET: Vector3 = Vector3(0.0, -0.09, 0.0)
 const DRIFT_MAX_ANGLE: float = 0.42
+## Highway vehicle mix: 0 car, 1 van, 2 truck.
+const KIND_CAR: int = 0
+const KIND_VAN: int = 1
+const KIND_TRUCK: int = 2
+const KIND_SPEED: Array[float] = [1.0, 0.9, 0.76]
+const TRUCK_MOUNTS: Array[Vector3] = [
+	Vector3(0.95, 0.0, -2.3),
+	Vector3(-0.95, 0.0, -2.3),
+	Vector3(0.95, 0.0, 2.0),
+	Vector3(-0.95, 0.0, 2.0),
+]
+const VAN_MOUNTS: Array[Vector3] = [
+	Vector3(0.90, 0.0, -1.7),
+	Vector3(-0.90, 0.0, -1.7),
+	Vector3(0.90, 0.0, 1.7),
+	Vector3(-0.90, 0.0, 1.7),
+]
+const ONCOMING_COUNT: int = 5
 ## Police cruiser livery used while the player is on the highway stretch.
 const POLICE_STYLE: Dictionary = {"style": CarModel.BodyStyle.COUPE, "paint": Color("f4f6f9"), "roof": Color("171b23")}
 const DRIFT_WOBBLE: float = 0.17
@@ -120,6 +138,11 @@ var _paint: StandardMaterial3D = null
 var _police_mesh_res: ArrayMesh = null
 var _blink: float = 0.0
 var _police_profile: bool = false
+var _kind_meshes: Dictionary = {}
+var _shape_car: BoxShape3D = null
+var _shape_van: BoxShape3D = null
+var _shape_truck: BoxShape3D = null
+var _oncoming: Array[Dictionary] = []
 var _style_meshes: Dictionary = {}
 var _f1_meshes: Dictionary = {}
 var _wheel_mesh: ArrayMesh = null
@@ -153,6 +176,7 @@ class TrafficCar:
 	var drift_side: float = 0.0
 	var police: bool = false
 	var light_bar: Node3D
+	var kind: int = 0
 
 
 ## Spawns `count` cars on the loop, the first START_GAP ahead of the player.
@@ -189,6 +213,12 @@ func setup(world: DriveWorld, player: DriveCar, count: int = 4) -> void:
 			origin = float(coord["s"])
 	_body_shape = BoxShape3D.new()
 	_body_shape.size = BODY_SIZE
+	if _shape_car == null:
+		_shape_car = _body_shape
+		_shape_van = BoxShape3D.new()
+		_shape_van.size = Vector3(2.05, 1.95, 5.1)
+		_shape_truck = BoxShape3D.new()
+		_shape_truck.size = Vector3(2.3, 2.6, 7.4)
 	_paint = _make_paint_material()
 	var total: int = clampi(count, 0, MAX_CARS)
 	for i: int in range(total):
@@ -196,10 +226,12 @@ func setup(world: DriveWorld, player: DriveCar, count: int = 4) -> void:
 		car.index = i
 		car.start_progress = origin + START_GAP + float(i) * SPAWN_SPACING
 		car.progress = car.start_progress
-		car.cruise = CRUISE_SPEED * _cruise_scale * SPEED_TRIM[i % SPEED_TRIM.size()]
+		car.kind = _kind_for(i)
+		car.cruise = CRUISE_SPEED * _cruise_scale * SPEED_TRIM[i % SPEED_TRIM.size()] * float(KIND_SPEED[car.kind])
 		car.lane = LANE_OFFSET + float(i % _lanes) * _lane_width
 		_build_car(i, car)
 		_cars.append(car)
+	_build_oncoming(origin)
 
 
 ## Returns every car to its spawn point, stopped, and clears the counters.
@@ -262,6 +294,7 @@ func _physics_process(delta: float) -> void:
 				player_s = player_z
 				player_in_lane = true
 	_blink += delta
+	_update_oncoming(delta, player_z)
 	var police_here: bool = _police_wanted(player_z)
 	for i: int in range(_cars.size()):
 		var car: TrafficCar = _cars[i]
@@ -438,6 +471,11 @@ func _clear() -> void:
 		if is_instance_valid(car.body):
 			car.body.queue_free()
 	_cars.clear()
+	for entry: Dictionary in _oncoming:
+		var node: Variant = entry.get("node")
+		if node != null and is_instance_valid(node):
+			(node as Node).queue_free()
+	_oncoming.clear()
 	collision_count = 0
 
 
@@ -459,13 +497,22 @@ func _build_car(index: int, car: TrafficCar) -> void:
 	var shell: MeshInstance3D = MeshInstance3D.new()
 	shell.name = "Body"
 	shell.mesh = _style_mesh(car.variant)
+	if car.kind != KIND_CAR:
+		shell.mesh = _kind_mesh(car.kind, car.variant)
+		shape.shape = _shape_van if car.kind == KIND_VAN else _shape_truck
+		shape.position = Vector3(0.0, 1.35, 0.0) if car.kind == KIND_VAN else Vector3(0.0, 1.6, -0.3)
 	body.add_child(shell)
 	car.shell = shell
-	for i: int in range(WHEEL_MOUNTS.size()):
+	var mounts: Array[Vector3] = WHEEL_MOUNTS
+	if car.kind == KIND_VAN:
+		mounts = VAN_MOUNTS
+	elif car.kind == KIND_TRUCK:
+		mounts = TRUCK_MOUNTS
+	for i: int in range(mounts.size()):
 		var wheel: MeshInstance3D = MeshInstance3D.new()
 		wheel.name = "Wheel%d" % i
 		wheel.mesh = _wheel_mesh
-		wheel.position = WHEEL_MOUNTS[i] - Vector3(0.0, WHEEL_REST, 0.0)
+		wheel.position = mounts[i] - Vector3(0.0, WHEEL_REST, 0.0)
 		# The body already casts the car shadow; skipping the wheels keeps the
 		# shadow-pass draw calls of four cars inside the traffic budget.
 		wheel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -616,6 +663,112 @@ func _set_police(car: TrafficCar, on: bool) -> void:
 		car.cruise = CRUISE_SPEED * _cruise_scale * SPEED_TRIM[car.index % SPEED_TRIM.size()] * 1.12
 	else:
 		car.cruise = CRUISE_SPEED * _cruise_scale * SPEED_TRIM[car.index % SPEED_TRIM.size()]
+
+
+
+## Vehicle mix: cars everywhere, vans and trucks only on the four-lane highway.
+func _kind_for(index: int) -> int:
+	if _lanes < 2:
+		return KIND_CAR
+	var slot: int = index % 6
+	if slot == 3:
+		return KIND_TRUCK
+	if slot == 5:
+		return KIND_VAN
+	return KIND_CAR
+
+
+func _kind_mesh(kind: int, variant: int) -> ArrayMesh:
+	var key: int = kind * 8 + variant
+	if _kind_meshes.has(key):
+		return _kind_meshes[key] as ArrayMesh
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var paint: Color = (STYLES[variant] as Dictionary)["paint"] as Color
+	if kind == KIND_VAN:
+		# Tall box body with a windscreen and a belt line.
+		_kbox(st, Vector3(0.0, 1.32, 0.25), Vector3(2.0, 1.86, 4.6), paint)
+		_kbox(st, Vector3(0.0, 0.52, 0.25), Vector3(2.04, 0.34, 4.66), paint.darkened(0.35))
+		_kbox(st, Vector3(0.0, 1.62, -2.06), Vector3(1.84, 0.72, 0.12), Color("1e2a35"))
+		_kbox(st, Vector3(0.0, 1.6, -2.1), Vector3(1.92, 0.86, 0.1), paint.darkened(0.18))
+		_kbox(st, Vector3(1.02, 1.66, 0.55), Vector3(0.06, 0.62, 1.5), Color("1e2a35"))
+		_kbox(st, Vector3(-1.02, 1.66, 0.55), Vector3(0.06, 0.62, 1.5), Color("1e2a35"))
+		_kbox(st, Vector3(0.0, 1.05, 2.57), Vector3(1.9, 0.5, 0.1), paint.darkened(0.2))
+	else:
+		# Truck: cab in front, tall cargo box behind, dark chassis under both.
+		_kbox(st, Vector3(0.0, 0.78, -0.3), Vector3(2.0, 0.34, 6.4), Color("2a2c30"))
+		_kbox(st, Vector3(0.0, 1.62, -2.25), Vector3(2.2, 1.9, 1.7), paint)
+		_kbox(st, Vector3(0.0, 2.02, -3.08), Vector3(1.94, 0.74, 0.08), Color("1e2a35"))
+		_kbox(st, Vector3(0.0, 2.96, -2.25), Vector3(2.16, 0.2, 1.74), paint.darkened(0.16))
+		_kbox(st, Vector3(0.0, 2.25, 1.35), Vector3(2.36, 2.46, 4.4), Color("e9e7e0"))
+		_kbox(st, Vector3(0.0, 2.25, 1.35), Vector3(2.4, 0.18, 4.44), paint.darkened(0.1))
+		_kbox(st, Vector3(0.0, 3.5, 1.35), Vector3(2.38, 0.12, 4.42), Color("b9b7b0"))
+	var mesh: ArrayMesh = st.commit()
+	mesh.surface_set_material(0, _paint)
+	_kind_meshes[key] = mesh
+	return mesh
+
+
+## Plain vertex-coloured box used by the truck/van bodies.
+func _kbox(st: SurfaceTool, center: Vector3, size: Vector3, color: Color) -> void:
+	var h: Vector3 = size * 0.5
+	var corners: Array[Vector3] = [
+		center + Vector3(-h.x, -h.y, -h.z), center + Vector3(h.x, -h.y, -h.z),
+		center + Vector3(h.x, h.y, -h.z), center + Vector3(-h.x, h.y, -h.z),
+		center + Vector3(-h.x, -h.y, h.z), center + Vector3(h.x, -h.y, h.z),
+		center + Vector3(h.x, h.y, h.z), center + Vector3(-h.x, h.y, h.z),
+	]
+	var faces: Array = [
+		[0, 1, 2, 3, Vector3(0, 0, -1)], [5, 4, 7, 6, Vector3(0, 0, 1)],
+		[4, 0, 3, 7, Vector3(-1, 0, 0)], [1, 5, 6, 2, Vector3(1, 0, 0)],
+		[3, 2, 6, 7, Vector3(0, 1, 0)], [4, 5, 1, 0, Vector3(0, -1, 0)],
+	]
+	for face: Array in faces:
+		var normal: Vector3 = face[4] as Vector3
+		for idx: int in [0, 1, 2, 0, 2, 3]:
+			var v: Vector3 = corners[int(face[idx])]
+			st.set_normal(normal)
+			st.set_color(color)
+			st.add_vertex(v)
+
+
+## Oncoming traffic on the far carriageway: purely visual, no physics.
+func _build_oncoming(origin: float) -> void:
+	for i: int in range(ONCOMING_COUNT):
+		var node: MeshInstance3D = MeshInstance3D.new()
+		node.name = "Oncoming%d" % i
+		node.mesh = _style_mesh(i % STYLES.size())
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(node)
+		var progress: float = origin + 260.0 + float(i) * 190.0
+		_oncoming.append({"node": node, "progress": progress, "speed": 21.0 + 2.0 * float(i % 3), "lane": float(i % 2)})
+
+
+func _update_oncoming(delta: float, player_z: float) -> void:
+	for i: int in range(_oncoming.size()):
+		var entry: Dictionary = _oncoming[i]
+		var node: MeshInstance3D = entry["node"] as MeshInstance3D
+		var progress: float = float(entry["progress"]) - float(entry["speed"]) * delta
+		if progress < player_z - 90.0:
+			progress = player_z + 560.0 + float(i) * 150.0
+		elif progress > player_z + 900.0:
+			progress = player_z + 560.0 + float(i) * 150.0
+		entry["progress"] = progress
+		var on: bool = _highway_at(progress) > 0.6
+		node.visible = on
+		if on:
+			node.global_transform = _oncoming_transform(progress, float(entry["lane"]))
+
+
+func _oncoming_transform(progress: float, lane: float) -> Transform3D:
+	var point: Dictionary = _world.infinite.road_point(progress)
+	var center: Vector3 = point["pos"] as Vector3
+	var right: Vector3 = point["right"] as Vector3
+	var tangent: Vector3 = point["tangent"] as Vector3
+	var lateral: float = InfiniteRoadField.LANE_CENTER + lane * InfiniteRoadField.LANE_WIDTH
+	var position: Vector3 = center + right * lateral + Vector3(0.0, RIDE_HEIGHT, 0.0)
+	var yaw: float = atan2(tangent.x, tangent.z)
+	return Transform3D(Basis(Vector3.UP, yaw), position)
 
 
 func _build_event_fx(body: RigidBody3D, car: TrafficCar) -> void:

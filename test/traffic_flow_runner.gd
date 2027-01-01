@@ -119,6 +119,17 @@ func _run_highway() -> void:
 		var lateral: float = snappedf(world.infinite.road.lateral(pos.x, pos.z), 0.5)
 		lanes[lateral] = int(lanes.get(lateral, 0)) + 1
 	_check("highway_two_lanes", lanes.size() >= 2, str(lanes))
+	var kinds: Dictionary = {}
+	for i: int in range(traffic.car_count):
+		var kind: int = int(traffic.get("_cars")[i].get("kind"))
+		kinds[kind] = int(kinds.get(kind, 0)) + 1
+	_check("highway_vehicle_mix", int(kinds.get(DriveTraffic.KIND_TRUCK, 0)) >= 1 and int(kinds.get(DriveTraffic.KIND_VAN, 0)) >= 1, str(kinds))
+	var oncoming: Array = traffic.get("_oncoming")
+	var oncoming_visible: int = 0
+	for entry: Dictionary in oncoming:
+		if (entry["node"] as Node3D).visible:
+			oncoming_visible += 1
+	_check("oncoming_traffic", oncoming.size() >= 4 and oncoming_visible >= 2, "total=%d visible=%d" % [oncoming.size(), oncoming_visible])
 
 
 func _check_director_schedule() -> void:
