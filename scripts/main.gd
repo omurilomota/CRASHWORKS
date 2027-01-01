@@ -153,6 +153,42 @@ func _setup_input_actions() -> void:
 	_define_action("cycle_atmosphere", [KEY_F6])
 	_define_action("cycle_car", [KEY_F7])
 	_define_action("cycle_map", [KEY_F8])
+	_add_joy_axis("steer_left", JOY_AXIS_LEFT_X, -1.0)
+	_add_joy_axis("steer_right", JOY_AXIS_LEFT_X, 1.0)
+	_add_joy_axis("drive_forward", JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	_add_joy_axis("drive_back", JOY_AXIS_TRIGGER_LEFT, 1.0)
+	_add_joy_axis("drive_forward", JOY_AXIS_RIGHT_Y, -1.0)
+	_add_joy_axis("drive_back", JOY_AXIS_RIGHT_Y, 1.0)
+	_add_joy_button("handbrake", JOY_BUTTON_A)
+	_add_joy_button("boost", JOY_BUTTON_RIGHT_SHOULDER)
+	_add_joy_button("cycle_camera", JOY_BUTTON_Y)
+	_add_joy_button("toggle_pause", JOY_BUTTON_START)
+	_add_joy_button("reset_car", JOY_BUTTON_B)
+
+
+func _add_joy_axis(action: StringName, axis: JoyAxis, value: float) -> void:
+	if not InputMap.has_action(action):
+		return
+	for existing: InputEvent in InputMap.action_get_events(action):
+		var motion: InputEventJoypadMotion = existing as InputEventJoypadMotion
+		if motion != null and motion.axis == axis and is_equal_approx(motion.axis_value, value):
+			return
+	var event: InputEventJoypadMotion = InputEventJoypadMotion.new()
+	event.axis = axis
+	event.axis_value = value
+	InputMap.action_add_event(action, event)
+
+
+func _add_joy_button(action: StringName, button: JoyButton) -> void:
+	if not InputMap.has_action(action):
+		return
+	for existing: InputEvent in InputMap.action_get_events(action):
+		var pressed: InputEventJoypadButton = existing as InputEventJoypadButton
+		if pressed != null and pressed.button_index == button:
+			return
+	var event: InputEventJoypadButton = InputEventJoypadButton.new()
+	event.button_index = button
+	InputMap.action_add_event(action, event)
 
 
 func _define_action(action: StringName, keys: Array) -> void:

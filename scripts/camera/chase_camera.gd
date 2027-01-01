@@ -7,6 +7,7 @@ const MODES: Array[Dictionary] = [
 	{"id": "chase", "distance": 7.6, "height": 2.65, "look_height": 1.3, "fov": 60.0, "lag": 4.6},
 	{"id": "wide", "distance": 12.4, "height": 4.7, "look_height": 1.2, "fov": 56.0, "lag": 3.4},
 	{"id": "hood", "distance": 0.3, "height": 1.02, "look_height": 0.9, "fov": 69.0, "lag": 24.0},
+	{"id": "cine", "distance": 9.8, "height": 1.45, "look_height": 1.05, "fov": 50.0, "lag": 2.4},
 ]
 
 const MAX_TRAUMA: float = 0.8

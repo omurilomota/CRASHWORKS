@@ -106,15 +106,19 @@ func _run() -> void:
 	_check("reset_velocity_zero", car.linear_velocity.length() < 1.2, "v=%.2f" % car.linear_velocity.length())
 	_check("reset_upright", car.global_transform.basis.y.dot(Vector3.UP) > 0.95, "up_y=%.2f" % car.global_transform.basis.y.y)
 
-	# Camera cycling.
-	var mode0: String = main.camera_rig.mode_id()
-	main.cycle_camera()
-	var mode1: String = main.camera_rig.mode_id()
-	main.cycle_camera()
-	var mode2: String = main.camera_rig.mode_id()
-	main.cycle_camera()
-	var mode3: String = main.camera_rig.mode_id()
-	_check("camera_cycles", mode0 != mode1 and mode1 != mode2 and mode3 == mode0, "%s -> %s -> %s -> %s" % [mode0, mode1, mode2, mode3])
+	# Camera cycling: every mode in turn and back to the first one.
+	var mode_cycle: Array[String] = []
+	var mode_start: String = main.camera_rig.mode_id()
+	mode_cycle.append(mode_start)
+	for i: int in range(ChaseCamera.MODES.size()):
+		main.cycle_camera()
+		mode_cycle.append(main.camera_rig.mode_id())
+	var all_distinct: bool = true
+	for i: int in range(1, mode_cycle.size() - 1):
+		for j: int in range(i + 1, mode_cycle.size() - 1):
+			if mode_cycle[i] == mode_cycle[j]:
+				all_distinct = false
+	_check("camera_cycles", all_distinct and mode_cycle[mode_cycle.size() - 1] == mode_start, str(mode_cycle))
 	await _frames(3)
 	_check("camera_stays_current", main.camera_rig.camera.current, "current=true")
 
