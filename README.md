@@ -7,7 +7,29 @@ uma estrada que **não termina**, com trânsito leve, sem disputa, sem contratos
 sem progressão. Bater forte quebra o carro, mas **R** conserta e devolve à pista.
 Deslizar de lado rende pontos de deslize, sem punição.
 
-## O que há no jogo (0.8.0)
+## O que há no jogo (0.9.0)
+
+- **Rodovia de verdade no mesmo mundo**: a partir de ~2 km do início a estrada
+  alarga numa rodovia dividida — duas faixas por sentido, canteiro central de
+  concreto, acostamento, guard-rail, postes, passarelas, viaduto, semáforos,
+  posto policial e viaturas com giroflex no trânsito. O mapa **Rodovia** é o
+  atalho que já começa dentro dela.
+- **Amassado real**: as batidas afundam a lataria (vértices deslocados com
+  queda suave e perda de volume, acumulando) e portas/capô/capota só se
+  desprendem quando a saúde daquela peça chega ao chão. O casco de colisão
+  fecha o carro inteiro, sem frestas, e o interior é fechado.
+- **Motor e impacto**: motor em duas camadas (grave/agudo) seguindo rotação,
+  carga e marcha, impacto de lataria com variações (thud/bump/metal) e whoosh
+  no turbo; o ambiente sonoro continua desligado.
+- **Pilotagem com peso**: esterço progressivo com retorno natural, pedais
+  suaves, câmbio com histerese e queda de torque na troca, turbo que dá tração
+  nas rodas motrizes, fumaça de pneu/escapamento e chamas no escape.
+- **HUD direto**: botões Clima, Hora, Carro e Mapa no topo (**F4 F6 F7 F8**),
+  com modo **Auto** para clima e hora do dia que ciclam sozinhos.
+- **Eventos aleatórios**: a cada 1–2 minutos o trânsito entra em "TODO MUNDO DE
+  F1" ou "TODO MUNDO NO DRIFT" por ~20 s, com aviso no HUD.
+- **Rodovia lotada com 14 carros** no mapa Rodovia; a rodovia por distância
+  recebe a viatura de polícia quando você entra nela.
 
 - **Trânsito contínuo e sem sustos**: carro ultrapassado sai de vista e volta à
   frente a 430 m com fade de 1,1 s; quem está à frente mantém o cruzeiro base
@@ -158,6 +180,9 @@ rende pontos de deslize.
 | Telemetria | **F3** |
 | Alternar clima (limpo, chuva, neve) | **F4** |
 | Alternar atmosfera (manhã, dourada, nublado, crepúsculo, noite) | **F6** |
+| Alternar carro | **F7** |
+| Alternar mapa (aberto, rodovia, terra) | **F8** |
+| Clima / Hora / Carro / Mapa também nos botões do topo do HUD | **clique** |
 
 Em telas sensíveis ao toque aparecem botões de direção, acelerador, freio e
 freio de mão.
@@ -165,6 +190,17 @@ freio de mão.
 ## Rodar localmente
 
 Requer o **Godot 4.8 stable** com os templates de exportação 4.8 instalados.
+
+No **Linux**, baixe o binário do Godot 4.8 stable (`Godot_v4.8-stable_linux.x86_64`),
+deixe-o no `PATH` como `godot` (ou use o caminho completo) e rode os mesmos
+comandos desta seção — o projeto não tem nenhuma dependência de Windows:
+
+```bash
+git clone https://github.com/omurilomota/CRASHWORKS.git
+cd CRASHWORKS
+godot --headless --path . --import     # primeira vez: importa modelos e áudio
+godot --path .                         # abre o jogo
+```
 
 ```bash
 # Abrir no editor e pressionar F5 (cena principal: scenes/main.tscn)
