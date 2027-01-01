@@ -259,6 +259,7 @@ func _apply_handling() -> void:
 		lerpf(1.0, WRECK_SPEED_CAP, ratio),
 		lerpf(1.0, WRECK_FRONT_GRIP, ratio)
 	)
+	car.set_damage_visuals(ratio)
 
 
 func _spawn_debris(recipe: Dictionary, origin: Vector3) -> void:

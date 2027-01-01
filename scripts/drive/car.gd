@@ -138,6 +138,9 @@ var body_roll: float = 0.0
 var body_pitch: float = 0.0
 
 var _model: Node = null
+var damage_smoke: float = 0.0
+var lights_broken: bool = false
+var _lights_wanted: bool = false
 var _vis_pitch: float = 0.0
 var _vis_roll: float = 0.0
 var _last_v_fwd: float = 0.0
@@ -521,8 +524,21 @@ func set_body_style_id(id: String) -> void:
 
 
 func set_lights(enabled: bool) -> void:
+	_lights_wanted = enabled
 	if _model != null and _model.has_method("set_lights"):
-		_model.call("set_lights", enabled)
+		_model.call("set_lights", enabled and not lights_broken)
+
+
+## Visual wear that follows the damage ratio: glass cracks, dead headlights and
+## an engine that starts smoking.
+func set_damage_visuals(ratio: float) -> void:
+	var r: float = clampf(ratio, 0.0, 1.0)
+	damage_smoke = clampf((r - 0.72) / 0.28, 0.0, 1.0)
+	lights_broken = r > 0.72
+	if _model != null and _model.has_method("set_glass_damage"):
+		_model.call("set_glass_damage", r)
+	if _model != null and _model.has_method("set_lights"):
+		_model.call("set_lights", _lights_wanted and not lights_broken)
 
 
 func set_brake_lights(enabled: bool) -> void:

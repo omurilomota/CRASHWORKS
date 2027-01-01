@@ -211,6 +211,12 @@ func _check_impacts_and_parts() -> void:
 	var body_centred: bool = body_mesh != null and body_mesh.position.length() < 0.12
 	_check("body_survives_rebuilds", body_mesh != null and body_mesh.mesh != null and body_mesh.mesh.get_surface_count() > 0 and body_centred, "surfaces=%d pos=%s" % [(body_mesh.mesh.get_surface_count() if body_mesh != null and body_mesh.mesh != null else 0), str(body_mesh.position if body_mesh != null else Vector3.ZERO)])
 
+	_check("deep_damage_smoke", car.damage_smoke > 0.9, "smoke=%.2f" % car.damage_smoke)
+	_check("deep_damage_lights", car.lights_broken, "headlights dead at wreck")
+	var glass_mesh: MeshInstance3D = model.get_node_or_null("Glass") as MeshInstance3D
+	var glass_mat: StandardMaterial3D = (glass_mesh.get_active_material(0) as StandardMaterial3D) if glass_mesh != null else null
+	_check("deep_damage_glass", glass_mat != null and glass_mat.albedo_color.v < 0.25, "glass=%s" % (str(glass_mat.albedo_color) if glass_mat != null else "none"))
+
 	damage._debris[0]["age"] = DriveDamage.DEBRIS_LIFETIME - 0.05
 	await _wait(0.2)
 	_check("debris_expires", damage.debris_count() == DriveDamage.MAX_DEBRIS - 1, "debris=%d" % damage.debris_count())
@@ -242,6 +248,7 @@ func _check_repair() -> void:
 	_check("repair_restores_health", damage.health == 100.0 and damage.damage_ratio() == 0.0 and not damage.is_wrecked(), "health=%.1f" % damage.health)
 	_check("repair_restores_parts", damage.broken_parts().is_empty() and model.detached_parts().is_empty(), "broken=%d detached=%d" % [damage.broken_parts().size(), model.detached_parts().size()])
 	_check("repair_resets_penalties", _neutral(), "power=%.2f pull=%.3f cap=%.2f" % [car.damage_power_scale, car.damage_steer_pull, car.damage_speed_cap])
+	_check("repair_clears_wear", car.damage_smoke == 0.0 and not car.lights_broken, "smoke=%.2f lights_broken=%s" % [car.damage_smoke, str(car.lights_broken)])
 	await _frames(2)
 	await _wait(0.05)
 	_check("repair_clears_debris", damage.debris_count() == 0 and _debris_nodes().is_empty() and damage.get_child_count() == 0, "debris=%d children=%d" % [damage.debris_count(), damage.get_child_count()])

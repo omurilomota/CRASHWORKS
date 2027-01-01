@@ -20,6 +20,7 @@ const FLAME_CORE: Color = Color(0.55, 0.8, 1.0, 0.95)
 var car: DriveCar
 var wheel_smoke: Array[CPUParticles3D] = []
 var exhaust_smoke: CPUParticles3D
+var engine_smoke: CPUParticles3D
 var flame_outer: CPUParticles3D
 var flame_core: CPUParticles3D
 var boost_light: OmniLight3D
@@ -48,6 +49,13 @@ func setup(target: DriveCar) -> void:
 		wheel_smoke.append(emitter)
 	exhaust_smoke = _make_smoke_emitter(12, 0.95, _smoke_mesh)
 	exhaust_smoke.position = _exhaust_at
+	if engine_smoke != null:
+		var wear: float = car.damage_smoke
+		engine_smoke.emitting = wear > 0.02
+		if engine_smoke.emitting:
+			engine_smoke.color = Color(0.58, 0.58, 0.6, 0.22 + wear * 0.34)
+			engine_smoke.initial_velocity_max = 0.5 + wear * 1.9
+			engine_smoke.scale_amount_max = 1.2 + wear * 1.2
 	exhaust_smoke.direction = Vector3(0.0, 0.35, 1.0)
 	exhaust_smoke.spread = 14.0
 	exhaust_smoke.initial_velocity_min = 0.25
@@ -56,6 +64,16 @@ func setup(target: DriveCar) -> void:
 	exhaust_smoke.scale_amount_max = 0.9
 	exhaust_smoke.color = EXHAUST_PUFF
 	exhaust_smoke.emitting = true
+	engine_smoke = _make_smoke_emitter(16, 1.4, _smoke_mesh)
+	engine_smoke.position = Vector3(0.0, 0.68, -1.20)
+	engine_smoke.direction = Vector3(0.0, 1.0, 0.18)
+	engine_smoke.spread = 20.0
+	engine_smoke.initial_velocity_min = 0.35
+	engine_smoke.initial_velocity_max = 1.1
+	engine_smoke.scale_amount_min = 0.7
+	engine_smoke.scale_amount_max = 1.6
+	engine_smoke.color = Color(0.6, 0.6, 0.62, 0.4)
+	engine_smoke.emitting = false
 	flame_outer = _make_flame_emitter(22, 0.24, 0.42, FLAME_OUTER)
 	flame_outer.position = _exhaust_at + Vector3(0.0, 0.0, 0.06)
 	flame_core = _make_flame_emitter(14, 0.16, 0.24, FLAME_CORE)

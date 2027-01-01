@@ -213,6 +213,38 @@ func set_lights(enabled: bool) -> void:
 	_apply_light_state()
 
 
+var _glass_damage: float = -1.0
+var _glass_material: StandardMaterial3D = null
+var _glass_original: Color = Color("2b4a58")
+
+
+## Glass state: cracks from ~55% damage, shattered (dark) above ~80%.
+func set_glass_damage(ratio: float) -> void:
+	var r: float = clampf(ratio, 0.0, 1.0)
+	if absf(r - _glass_damage) < 0.01:
+		return
+	_glass_damage = r
+	var glass: MeshInstance3D = get_node_or_null("Glass") as MeshInstance3D
+	if glass == null or glass.mesh == null:
+		return
+	if _glass_material == null:
+		var source: Material = glass.get_active_material(0)
+		if not (source is StandardMaterial3D):
+			return
+		_glass_material = (source as StandardMaterial3D).duplicate() as StandardMaterial3D
+		_glass_original = _glass_material.albedo_color
+		glass.set_surface_override_material(0, _glass_material)
+	if r >= 0.8:
+		_glass_material.albedo_color = Color(0.07, 0.08, 0.09, 1.0)
+		_glass_material.roughness = 0.92
+	elif r >= 0.55:
+		_glass_material.albedo_color = Color(0.64, 0.72, 0.78, 0.80)
+		_glass_material.roughness = 0.75
+	else:
+		_glass_material.albedo_color = _glass_original
+		_glass_material.roughness = 0.45
+
+
 func set_headlights(enabled: bool) -> void:
 	lights_on = enabled
 	_apply_light_state()
