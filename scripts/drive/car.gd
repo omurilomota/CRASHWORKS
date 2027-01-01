@@ -84,7 +84,7 @@ const BOOST_MIN_AMOUNT: float = 0.05
 @export_group("Tires and engine")
 @export var tire_grip: float = 1.26
 @export var cornering_stiffness: float = 10.0
-@export var handbrake_grip: float = 0.60
+@export var handbrake_grip: float = 0.84
 @export var drive_force: float = 6600.0
 @export var reverse_force: float = 2800.0
 @export var brake_force: float = 11000.0
