@@ -84,7 +84,7 @@ const BOOST_MIN_AMOUNT: float = 0.05
 @export_group("Tires and engine")
 @export var tire_grip: float = 1.26
 @export var cornering_stiffness: float = 10.0
-@export var handbrake_grip: float = 0.84
+@export var handbrake_grip: float = 0.60
 @export var drive_force: float = 6600.0
 @export var reverse_force: float = 2800.0
 @export var brake_force: float = 11000.0
@@ -138,6 +138,9 @@ var body_roll: float = 0.0
 var body_pitch: float = 0.0
 
 var _model: Node = null
+var _vis_pitch: float = 0.0
+var _vis_roll: float = 0.0
+var _last_v_fwd: float = 0.0
 var fx: CarFX = null
 var _wheel_normal: PackedVector3Array = PackedVector3Array([Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP])
 var _last_contact_ms: int = -1000
@@ -180,6 +183,9 @@ func reset_to(target: Transform3D) -> void:
 	brake_input = 0.0
 	steer_input = 0.0
 	handbrake = false
+	_vis_pitch = 0.0
+	_vis_roll = 0.0
+	_last_v_fwd = 0.0
 	boost_input = false
 	boost_active = false
 	boost_amount = 1.0
@@ -450,6 +456,13 @@ func _drive_step(delta: float) -> void:
 	_update_rpm(v_fwd, delta)
 	body_roll = asin(clampf(basis.x.dot(Vector3.UP), -1.0, 1.0))
 	body_pitch = asin(clampf(basis.z.dot(Vector3.UP), -1.0, 1.0))
+	# Visual weight: nose dives under braking, squats under throttle, leans on turns.
+	var accel: float = (v_fwd - _last_v_fwd) / maxf(delta, 0.0001)
+	_last_v_fwd = v_fwd
+	var pitch_target: float = clampf(accel * 0.0022, -0.055, 0.055)
+	_vis_pitch = lerpf(_vis_pitch, pitch_target, clampf(delta * 7.0, 0.0, 1.0))
+	var roll_target: float = clampf(-steer_angle * clampf(absf(v_fwd) / 22.0, 0.0, 1.0) * 0.14, -0.05, 0.05)
+	_vis_roll = lerpf(_vis_roll, roll_target, clampf(delta * 5.0, 0.0, 1.0))
 
 
 func _update_rpm(v_fwd: float, delta: float) -> void:
@@ -481,6 +494,8 @@ func _update_model(delta: float) -> void:
 			wheel_roll[i] = fposmod(wheel_roll[i] + (v_fwd / wheel_radius) * delta, TAU)
 	if _model != null and _model.has_method("apply_wheels"):
 		_model.call("apply_wheels", steer_angle, wheel_roll, wheel_grounded, wheel_compression)
+	if _model != null and _model.has_method("apply_body_pose"):
+		_model.call("apply_body_pose", _vis_pitch, _vis_roll)
 
 
 ## Applies the garage tuning: engine map and turbo level (0..2 each).

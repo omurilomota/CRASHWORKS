@@ -649,6 +649,29 @@ func _build_lamps() -> void:
 
 # --- Wheel animation -------------------------------------------------------
 
+var _pose_pitch: float = 0.0
+var _pose_roll: float = 0.0
+
+
+## Small visual body tilt: nose dive under braking, squat under throttle and a
+## light lean into turns. Wheels are excluded so they stay on the ground.
+func apply_body_pose(pitch: float, roll: float) -> void:
+	if absf(pitch - _pose_pitch) < 0.0006 and absf(roll - _pose_roll) < 0.0006:
+		return
+	_pose_pitch = pitch
+	_pose_roll = roll
+	var pivot: Vector3 = Vector3(0.0, 0.55, 0.0)
+	var basis: Basis = Basis(Vector3.RIGHT, pitch) * Basis(Vector3.BACK, roll)
+	var pose: Transform3D = Transform3D(basis, pivot - basis * pivot)
+	for child: Node in get_children():
+		if not (child is MeshInstance3D):
+			continue
+		var node_name: String = String(child.name)
+		if node_name.begins_with("Wheel") or node_name == "SpareTire":
+			continue
+		(child as MeshInstance3D).transform = pose
+
+
 func apply_wheels(steer_angle: float, rolls: PackedFloat32Array, grounded: Array[bool], compression: PackedFloat32Array) -> void:
 	for i: int in range(_wheel_roots.size()):
 		var comp: float = compression[i] if i < compression.size() else 0.0

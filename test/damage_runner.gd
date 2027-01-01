@@ -206,7 +206,10 @@ func _check_impacts_and_parts() -> void:
 	await _hit(820.0)
 	_check("no_negative_health", damage.health == 0.0 and damage.broken_parts().size() == all_parts.size(), "health=%.2f" % damage.health)
 	var body_mesh: MeshInstance3D = model.get_node_or_null("Body") as MeshInstance3D
-	_check("body_survives_rebuilds", body_mesh != null and body_mesh.mesh != null and body_mesh.mesh.get_surface_count() > 0 and body_mesh.position == Vector3.ZERO, "surfaces=%d" % (body_mesh.mesh.get_surface_count() if body_mesh != null and body_mesh.mesh != null else 0))
+	# The body may carry the small visual pitch/roll pose (see apply_body_pose),
+	# so only check that the rebuild keeps it at the origin within that range.
+	var body_centred: bool = body_mesh != null and body_mesh.position.length() < 0.12
+	_check("body_survives_rebuilds", body_mesh != null and body_mesh.mesh != null and body_mesh.mesh.get_surface_count() > 0 and body_centred, "surfaces=%d pos=%s" % [(body_mesh.mesh.get_surface_count() if body_mesh != null and body_mesh.mesh != null else 0), str(body_mesh.position if body_mesh != null else Vector3.ZERO)])
 
 	damage._debris[0]["age"] = DriveDamage.DEBRIS_LIFETIME - 0.05
 	await _wait(0.2)
