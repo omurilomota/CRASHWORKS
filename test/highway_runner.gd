@@ -160,6 +160,20 @@ func _run_open() -> void:
 	_check("overpass", _chunks_with("HighwayProps") > 0, "props chunks=%d" % _chunks_with("HighwayProps"))
 	_stream_around(start + 1880.0)
 	_check("traffic_signal", _chunks_with("HighwayProps") > 0, "props chunks=%d" % _chunks_with("HighwayProps"))
+	var km_labels: Array[String] = _labels_around(start + 260.0)
+	_check("km_sign", km_labels.has("KM 1"), str(km_labels))
+	var exit_labels: Array[String] = _labels_around(start + 2900.0)
+	var has_exit: bool = false
+	for text: String in exit_labels:
+		if text.begins_with("SAIDA 1"):
+			has_exit = true
+	_check("exit_sign", has_exit, str(exit_labels))
+	var station_labels: Array[String] = _labels_around(start + 4300.0)
+	_check("gas_station", station_labels.has("POSTO") and _chunks_with("HighwayProps") > 0, str(station_labels))
+	var work_labels: Array[String] = _labels_around(start + 6200.0)
+	_check("roadwork", work_labels.has("OBRA"), str(work_labels))
+	_stream_around(start + 8640.0)
+	_check("tunnel", _chunks_with("HighwayProps") > 0, "props chunks=%d" % _chunks_with("HighwayProps"))
 
 	# Determinism of the highway furniture inside a chunk.
 	var key: Vector2i = Vector2i(floori(inf.road.road_x(start + ramp + 520.0) / inf.chunk_size), floori((start + ramp + 520.0) / inf.chunk_size))

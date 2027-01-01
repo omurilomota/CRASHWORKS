@@ -22,6 +22,17 @@ const HW_SIGNAL_FIRST: float = 150.0
 const HW_SIGNAL_SPACING: float = 1730.0
 const HW_POLICE_FIRST: float = 520.0
 const HW_POLICE_SPACING: float = 2630.0
+const HW_KM_FIRST: float = 260.0
+const HW_KM_SPACING: float = 500.0
+const HW_EXIT_FIRST: float = 2900.0
+const HW_EXIT_SPACING: float = 5200.0
+const HW_STATION_FIRST: float = 4300.0
+const HW_STATION_SPACING: float = 7100.0
+const HW_WORK_FIRST: float = 6200.0
+const HW_WORK_SPACING: float = 9400.0
+const HW_TUNNEL_FIRST: float = 8600.0
+const HW_TUNNEL_SPACING: float = 17000.0
+const HW_ORANGE: Color = Color(0.96, 0.46, 0.10)
 const HW_CONCRETE: Color = Color(0.74, 0.73, 0.70)
 const HW_STEEL: Color = Color(0.55, 0.59, 0.63)
 const HW_ASPHALT: Color = Color(0.38, 0.40, 0.43)
@@ -278,6 +289,23 @@ func _build_highway(root: Node3D, x_min: float, z_min: float, size: float, heigh
 	for z: float in _hw_lattice(HW_POLICE_FIRST, HW_POLICE_SPACING, z_min, z_max, origin):
 		if _hw_on(z) and _hw_owns_x(z, x_min, x_max) and z >= z_min and z < z_max:
 			_build_police_post(root, st, z, height_fn, boxes)
+	for z: float in _hw_lattice(HW_KM_FIRST, HW_KM_SPACING, z_min, z_max, origin):
+		if _hw_on(z) and _hw_owns_x(z, x_min, x_max) and z >= z_min and z < z_max:
+			_build_km_sign(root, st, z, int(round((z - origin) / 1000.0)) + 1, height_fn, boxes)
+	var exit_index: int = 1
+	for z: float in _hw_lattice(HW_EXIT_FIRST, HW_EXIT_SPACING, z_min, z_max, origin):
+		exit_index = int(round((z - origin - HW_EXIT_FIRST) / HW_EXIT_SPACING)) + 1
+		if _hw_on(z) and _hw_owns_x(z, x_min, x_max) and z >= z_min and z < z_max:
+			_build_exit_sign(root, st, z, exit_index, height_fn, boxes)
+	for z: float in _hw_lattice(HW_STATION_FIRST, HW_STATION_SPACING, z_min, z_max, origin):
+		if _hw_on(z) and _hw_owns_x(z, x_min, x_max) and z > z_min - 30.0 and z < z_max + 30.0:
+			_build_gas_station(root, st, z, height_fn, boxes)
+	for z: float in _hw_lattice(HW_WORK_FIRST, HW_WORK_SPACING, z_min, z_max, origin):
+		if _hw_on(z) and _hw_owns_x(z, x_min, x_max) and z >= z_min - 10.0 and z < z_max:
+			_build_roadwork(root, st, z, height_fn, boxes)
+	for z: float in _hw_lattice(HW_TUNNEL_FIRST, HW_TUNNEL_SPACING, z_min, z_max, origin):
+		if _hw_on(z) and _hw_owns_x(z, x_min, x_max) and z > z_min - 60.0 and z < z_max + 60.0:
+			_build_tunnel(st, z)
 	if _body_tris > 0:
 		var node: MeshInstance3D = MeshInstance3D.new()
 		node.name = "HighwayProps"
@@ -315,6 +343,140 @@ func _build_road_sign(root: Node3D, st: SurfaceTool, z: float, text: String, gan
 	_hw_box(st, base2, right, tangent, 0.0, 3.30, -0.02, 4.7, 1.36, 0.10, HW_GREEN, yaw)
 	_hw_label(root, base2 + Vector3(0.0, 3.30, 0.0) - tangent * 0.10, right, tangent, text, 0.62, HW_WHITE)
 	boxes.append(AABB(base2 - Vector3(0.4, 0.0, 0.4), Vector3(0.8, 2.4, 0.8)))
+
+
+
+func _build_km_sign(root: Node3D, st: SurfaceTool, z: float, km: int, height_fn: Callable, boxes: Array[AABB]) -> void:
+	var frame: Dictionary = _hw_frame(z)
+	var pos: Vector3 = frame["pos"] as Vector3
+	var right: Vector3 = frame["right"] as Vector3
+	var tangent: Vector3 = frame["tangent"] as Vector3
+	var yaw: float = float(frame["yaw"])
+	var half: float = float(frame["half"])
+	var spot: Vector3 = pos - right * (half + 2.4)
+	var base: Vector3 = Vector3(spot.x, float(height_fn.call(spot.x, spot.z)), spot.z)
+	_hw_box(st, base, right, tangent, 0.0, 1.02, 0.0, 0.09, 2.04, 0.09, HW_STEEL, yaw)
+	_hw_box(st, base, right, tangent, 0.0, 2.18, 0.0, 0.94, 0.62, 0.07, HW_WHITE, yaw)
+	_hw_box(st, base, right, tangent, 0.0, 2.18, 0.01, 0.82, 0.50, 0.08, Color(0.11, 0.12, 0.14), yaw)
+	_hw_label(root, base + Vector3(0.0, 2.18, 0.0) - tangent * 0.11, right, tangent, "KM %d" % km, 0.30, HW_WHITE)
+	boxes.append(AABB(base - Vector3(0.35, 0.0, 0.35), Vector3(0.7, 2.0, 0.7)))
+
+
+func _build_exit_sign(root: Node3D, st: SurfaceTool, z: float, exit_index: int, height_fn: Callable, boxes: Array[AABB]) -> void:
+	var frame: Dictionary = _hw_frame(z)
+	var pos: Vector3 = frame["pos"] as Vector3
+	var right: Vector3 = frame["right"] as Vector3
+	var tangent: Vector3 = frame["tangent"] as Vector3
+	var yaw: float = float(frame["yaw"])
+	var half: float = float(frame["half"])
+	var spot: Vector3 = pos - right * (half + 2.9)
+	var base: Vector3 = Vector3(spot.x, float(height_fn.call(spot.x, spot.z)), spot.z)
+	for side: float in [-1.9, 1.9]:
+		_hw_box(st, base, right, tangent, side, 1.75, 0.0, 0.14, 3.5, 0.14, HW_STEEL, yaw)
+	_hw_box(st, base, right, tangent, 0.0, 3.62, 0.05, 5.4, 1.9, 0.10, HW_WHITE, yaw)
+	_hw_box(st, base, right, tangent, 0.0, 3.62, -0.02, 5.1, 1.6, 0.10, HW_GREEN, yaw)
+	var label: String = "SAIDA %d  >  VALE SERENO" % exit_index
+	_hw_label(root, base + Vector3(0.0, 3.62, 0.0) - tangent * 0.10, right, tangent, label, 0.46, HW_WHITE)
+	boxes.append(AABB(base - Vector3(0.4, 0.0, 0.4), Vector3(0.8, 2.6, 0.8)))
+
+
+## Roadside petrol station on the driver's right, with a skirted forecourt.
+func _build_gas_station(root: Node3D, st: SurfaceTool, z: float, height_fn: Callable, boxes: Array[AABB]) -> void:
+	var frame: Dictionary = _hw_frame(z)
+	var pos: Vector3 = frame["pos"] as Vector3
+	var right: Vector3 = frame["right"] as Vector3
+	var tangent: Vector3 = frame["tangent"] as Vector3
+	var yaw: float = float(frame["yaw"])
+	var half: float = float(frame["half"])
+	var spot: Vector3 = pos - right * (half + 14.0)
+	var ground: float = float(height_fn.call(spot.x, spot.z))
+	var base: Vector3 = Vector3(spot.x, ground, spot.z)
+	var pad: Color = Color(0.42, 0.43, 0.45)
+	var wall: Color = Color(0.88, 0.86, 0.80)
+	var glass: Color = Color(0.32, 0.46, 0.58)
+	_hw_box(st, base, right, tangent, 0.0, -1.6, 0.0, 24.0, 3.2, 17.0, pad.darkened(0.35), yaw)
+	_hw_box(st, base, right, tangent, 0.0, 0.06, 0.0, 24.0, 0.12, 17.0, pad, yaw)
+	# Canopy: four posts and a lit slab over the pumps.
+	for px: float in [-4.6, 4.6]:
+		for pz: float in [-3.2, 3.2]:
+			_hw_box(st, base, right, tangent, px, 2.5, pz, 0.36, 5.0, 0.36, HW_STEEL, yaw)
+	_hw_box(st, base, right, tangent, 0.0, 5.15, 0.0, 11.4, 0.42, 8.4, Color(0.90, 0.90, 0.88), yaw)
+	_hw_box(st, base, right, tangent, 0.0, 4.85, 0.0, 11.0, 0.1, 8.0, Color(0.98, 0.85, 0.45), yaw)
+	_hw_box(st, base, right, tangent, 0.0, 4.55, 4.25, 11.4, 0.5, 0.12, HW_GREEN, yaw)
+	_hw_label(root, base + Vector3(0.0, 4.55, 0.0) - right * 0.0 - tangent * 4.3, right, tangent, "POSTO", 0.36, HW_WHITE)
+	# Two pumps under the canopy.
+	for pz2: float in [-1.7, 1.7]:
+		_hw_box(st, base, right, tangent, 0.0, 0.72, pz2, 0.92, 1.44, 0.62, HW_WHITE, yaw)
+		_hw_box(st, base, right, tangent, 0.0, 1.28, pz2 + 0.32, 0.62, 0.3, 0.04, Color(0.16, 0.17, 0.19), yaw)
+		_hw_box(st, base, right, tangent, 0.0, 1.62, pz2, 0.98, 0.18, 0.68, HW_ORANGE, yaw)
+	# Shop at the back of the lot.
+	_hw_box(st, base, right, tangent, 8.6, 1.7, 0.0, 6.2, 3.4, 10.2, wall, yaw)
+	_hw_box(st, base, right, tangent, 8.6, 3.46, 0.0, 6.6, 0.24, 10.6, Color(0.55, 0.24, 0.20), yaw)
+	_hw_box(st, base, right, tangent, 5.44, 1.62, 0.0, 0.12, 1.9, 6.4, glass, yaw)
+	_hw_box(st, base, right, tangent, 5.40, 1.05, 2.9, 0.1, 2.1, 1.1, Color(0.22, 0.24, 0.27), yaw)
+	_hw_box(st, base, right, tangent, 5.42, 3.05, 0.0, 0.12, 0.5, 8.6, HW_GREEN, yaw)
+	# Price totem near the road.
+	_hw_box(st, base, right, tangent, -10.6, 1.5, -6.4, 0.2, 3.0, 0.2, HW_STEEL, yaw)
+	_hw_box(st, base, right, tangent, -10.6, 3.5, -6.4, 2.6, 1.7, 0.16, HW_WHITE, yaw)
+	_hw_box(st, base, right, tangent, -10.6, 3.5, -6.32, 2.4, 1.5, 0.16, HW_BLUE, yaw)
+	_hw_label(root, base + right * -10.6 + tangent * -6.2 + Vector3(0.0, 3.5, 0.0), right, tangent, "POSTO", 0.42, HW_WHITE)
+	boxes.append(AABB(base - Vector3(8.0, 0.0, 8.0), Vector3(16.0, 3.4, 16.0)))
+
+
+## Cones closing the right lane for ~36 m, with an OBRA warning board.
+func _build_roadwork(root: Node3D, st: SurfaceTool, z: float, height_fn: Callable, boxes: Array[AABB]) -> void:
+	var frame0: Dictionary = _hw_frame(z)
+	var pos0: Vector3 = frame0["pos"] as Vector3
+	var right0: Vector3 = frame0["right"] as Vector3
+	var tangent0: Vector3 = frame0["tangent"] as Vector3
+	var yaw0: float = float(frame0["yaw"])
+	var half0: float = float(frame0["half"])
+	var sign_spot: Vector3 = pos0 - right0 * (half0 + 1.6)
+	var sign_base: Vector3 = Vector3(sign_spot.x, float(height_fn.call(sign_spot.x, sign_spot.z)), sign_spot.z)
+	_hw_box(st, sign_base, right0, tangent0, 0.0, 1.05, 0.0, 0.09, 2.1, 0.09, HW_STEEL, yaw0)
+	_hw_box(st, sign_base, right0, tangent0, 0.0, 2.34, 0.0, 1.62, 0.92, 0.07, HW_WHITE, yaw0)
+	_hw_box(st, sign_base, right0, tangent0, 0.0, 2.34, 0.01, 1.48, 0.78, 0.08, HW_ORANGE, yaw0)
+	_hw_label(root, sign_base + Vector3(0.0, 2.34, 0.0) - tangent0 * 0.11, right0, tangent0, "OBRA", 0.42, HW_WHITE)
+	boxes.append(AABB(sign_base - Vector3(0.4, 0.0, 0.4), Vector3(0.8, 2.2, 0.8)))
+	for i: int in range(12):
+		var zz: float = z + 7.0 + float(i) * 3.0
+		var f: Dictionary = _hw_frame(zz)
+		var pos: Vector3 = f["pos"] as Vector3
+		var right: Vector3 = f["right"] as Vector3
+		var tangent: Vector3 = f["tangent"] as Vector3
+		var yaw: float = float(f["yaw"])
+		var lateral: float = -(InfiniteRoadField.LANE_OUTER - 0.4 - float(i) * 0.12)
+		var p: Vector3 = pos + right * lateral
+		_hw_box(st, p, right, tangent, 0.0, 0.22, 0.0, 0.44, 0.08, 0.44, HW_ORANGE.darkened(0.2), yaw)
+		_hw_box(st, p, right, tangent, 0.0, 0.44, 0.0, 0.24, 0.38, 0.24, HW_ORANGE, yaw)
+		_hw_box(st, p, right, tangent, 0.0, 0.54, 0.0, 0.22, 0.10, 0.22, HW_WHITE, yaw)
+
+
+## Short concrete tunnel: side walls, ceiling and portal caps around the deck.
+func _build_tunnel(st: SurfaceTool, z: float) -> void:
+	var length: float = 46.0
+	var steps: int = 8
+	var shell: Color = Color(0.60, 0.60, 0.58)
+	var inner: Color = Color(0.44, 0.44, 0.43)
+	for i: int in range(steps):
+		var z0: float = z + float(i) * length / float(steps)
+		var z1: float = z + float(i + 1) * length / float(steps)
+		var f: Dictionary = _hw_frame((z0 + z1) * 0.5)
+		var pos: Vector3 = f["pos"] as Vector3
+		var right: Vector3 = f["right"] as Vector3
+		var tangent: Vector3 = f["tangent"] as Vector3
+		var yaw: float = float(f["yaw"])
+		var half: float = float(f["half"])
+		var seg: float = z1 - z0 + 0.4
+		var side_x: float = half + 1.4
+		for side: float in [-1.0, 1.0]:
+			_hw_box(st, pos, right, tangent, side * side_x, 2.6, 0.0, 0.5, 5.2, seg, inner, yaw)
+			_hw_box(st, pos, right, tangent, side * side_x, 5.3, 0.0, 1.4, 0.4, seg, shell, yaw)
+		_hw_box(st, pos, right, tangent, 0.0, 5.7, 0.0, side_x * 2.0 + 1.6, 0.5, seg, shell, yaw)
+		if i == 0 or i == steps - 1:
+			for side2: float in [-1.0, 1.0]:
+				_hw_box(st, pos, right, tangent, side2 * (side_x + 0.5), 2.9, 0.0, 1.0, 5.8, 1.2, shell.lightened(0.08), yaw)
+			_hw_box(st, pos, right, tangent, 0.0, 6.05, 0.0, side_x * 2.0 + 3.2, 0.7, 1.2, shell.lightened(0.08), yaw)
 
 
 func _build_footbridge(st: SurfaceTool, z: float, height_fn: Callable, boxes: Array[AABB]) -> void:
