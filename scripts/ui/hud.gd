@@ -33,6 +33,7 @@ var _speed_combo_key: String = ""
 var _unit_label: Label
 var _hint_label: Label
 var _toast_label: Label
+var _police_label: Label
 var _mute_button: Button
 var _camera_button: Button
 var _weather_button: Button
@@ -74,6 +75,7 @@ func _ready() -> void:
 	_build_buttons()
 	_build_quick_controls()
 	_build_toast()
+	_build_police()
 	_build_hint()
 	_build_touch()
 	_build_intro()
@@ -499,6 +501,28 @@ func set_camera_mode(mode: String) -> void:
 			_camera_button.text = L10n.t("cam_wide")
 		"hood":
 			_camera_button.text = L10n.t("cam_hood")
+
+
+func _build_police() -> void:
+	_police_label = _label("", 18, Color(1.0, 0.36, 0.30))
+	_police_label.anchor_left = 0.5
+	_police_label.anchor_top = 0.0
+	_police_label.anchor_right = 0.5
+	_police_label.anchor_bottom = 0.0
+	_police_label.offset_left = -320.0
+	_police_label.offset_top = 34.0
+	_police_label.offset_right = 320.0
+	_police_label.offset_bottom = 62.0
+	_police_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_police_label.modulate.a = 0.0
+	add_child(_police_label)
+
+
+func set_police_state(active: bool, text_value: String = "") -> void:
+	if _police_label == null:
+		return
+	_police_label.text = text_value
+	_police_label.modulate.a = 1.0 if active else 0.0
 
 
 func show_toast(text_value: String) -> void:

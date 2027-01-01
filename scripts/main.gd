@@ -23,6 +23,7 @@ static var _resume_weather: String = ""
 static var _resume_atmosphere: String = ""
 
 var traffic: DriveTraffic
+var police: PoliceUnit
 var drift: DriftScore
 var paused: bool = false
 var speed_score: SpeedScore
@@ -74,6 +75,12 @@ func _ready() -> void:
 	traffic.setup(world, car)
 	traffic.event_announced.connect(_on_traffic_event_announced)
 	traffic.event_changed.connect(_on_traffic_event_changed)
+	police = PoliceUnit.new()
+	police.name = "Police"
+	add_child(police)
+	police.setup(world, car, traffic)
+	police.chase_started.connect(_on_police_started)
+	police.chase_ended.connect(_on_police_ended)
 	camera_rig.setup(car, Settings.camera_index)
 	fx.setup(car, world)
 	weather.setup(world, car)
@@ -589,6 +596,16 @@ func _on_part_broken(part_id: String) -> void:
 	var part_name: String = L10n.t("part_%s" % part_id)
 	hud.show_toast(L10n.t("toast_part_lost") % part_name)
 	AudioManager.play_sfx("metal", -8.0, _rng.randf_range(0.85, 1.1))
+
+
+func _on_police_started() -> void:
+	hud.show_toast(L10n.t("toast_police_start"))
+	hud.set_police_state(true, L10n.t("police_chase"))
+
+
+func _on_police_ended(fined: bool) -> void:
+	hud.set_police_state(false, "")
+	hud.show_toast(L10n.t("toast_police_fined") if fined else L10n.t("toast_police_lost"))
 
 
 func _on_traffic_event_announced(_event_id: String, title: String, _seconds: float) -> void:

@@ -666,6 +666,15 @@ func _set_police(car: TrafficCar, on: bool) -> void:
 
 
 
+## Shared meshes for the standalone patrol cruiser (see PoliceUnit).
+func police_cruiser_mesh() -> Mesh:
+	return _police_mesh()
+
+
+func cruiser_wheel_mesh() -> Mesh:
+	return _wheel_mesh
+
+
 ## Vehicle mix: cars everywhere, vans and trucks only on the four-lane highway.
 func _kind_for(index: int) -> int:
 	if _lanes < 2:

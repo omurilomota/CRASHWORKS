@@ -18,11 +18,12 @@ descartar worktrees/ops concluídos, capturas em resolução 1280x720 e só quan
 - [x] Bump 0.9.0, tag v0.9.0, push main, atualizar pasta em Documentos (stash/pop)
 
 ## Fase 2 — 0.9.1 Rodovia viva
-- [ ] Trânsito de rodovia: faixas por sentido, mais rápido, caminhões/ônibus, semáforo respeitado
-- [ ] Posto policial: viatura com giroflex, perseguição em excesso de velocidade (heat simples)
-- [ ] Placas de km/saída, cones/obra, posto de gasolina, túnel e ponte em trecho de rodovia
-- [ ] Suíte + validate + perf + capturas; tag v0.9.1; pasta do usuário
+- [x] Trânsito de rodovia: faixas por sentido, mais rápido, caminhões/ônibus, semáforo respeitado
+- [x] Posto policial: viatura com giroflex, perseguição em excesso de velocidade (heat simples)
+- [x] Placas de km/saída, cones/obra, posto de gasolina, túnel e ponte em trecho de rodovia
+- [x] Suíte + validate + perf + capturas; tag v0.9.1; pasta do usuário
 
+- [x] Extra: caminhões e vans na rodovia, carros visuais na contramão, placas de km/saída, obra, posto de gasolina e túnel (feito direto no main, sem subagentes)
 ## Fase 3 — 0.9.2 Carro e direção com peso
 - [ ] Suspensão/transferência de peso, mão de freio, câmbio manual/auto
 - [ ] Modos de câmera + FOV por velocidade, suporte a gamepad
