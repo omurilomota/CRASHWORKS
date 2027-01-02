@@ -245,6 +245,17 @@ func set_glass_damage(ratio: float) -> void:
 		_glass_material.roughness = 0.45
 
 
+const RIM_COLORS: Array[Color] = [Color("cfc9ba"), Color("2b2e33"), Color("c9a24a")]
+
+
+## Rim tint from the garage: 0 stock, 1 graphite, 2 gold.
+func set_rim_style(index: int) -> void:
+	var style: int = clampi(index, 0, RIM_COLORS.size() - 1)
+	var rim: StandardMaterial3D = _mats.get("rim") as StandardMaterial3D
+	if rim != null:
+		rim.albedo_color = RIM_COLORS[style]
+
+
 func set_headlights(enabled: bool) -> void:
 	lights_on = enabled
 	_apply_light_state()

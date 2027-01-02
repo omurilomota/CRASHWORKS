@@ -24,6 +24,7 @@ var stat_top_kmh: int = 0
 ## Garage tuning: paint id, engine map (0 econ, 1 normal, 2 sport) and turbo
 ## level (0..2). Applied to the car and saved between sessions.
 var tuning_paint: int = -1
+var tuning_rim: int = 0
 var tuning_engine: int = 1
 var tuning_turbo: int = 1
 var _world_dirty: bool = false
@@ -49,6 +50,7 @@ func load_settings() -> void:
 	best_drift = int(config.get_value("game", "best_drift", best_drift))
 	best_speed = int(config.get_value("game", "best_speed", best_speed))
 	tuning_paint = int(config.get_value("tuning", "paint", tuning_paint))
+	tuning_rim = clampi(int(config.get_value("tuning", "rim", tuning_rim)), 0, 2)
 	tuning_engine = clampi(int(config.get_value("tuning", "engine", tuning_engine)), 0, 2)
 	tuning_turbo = clampi(int(config.get_value("tuning", "turbo", tuning_turbo)), 0, 2)
 	if not _is_headless():
@@ -73,6 +75,7 @@ func save_settings() -> void:
 	config.set_value("game", "best_drift", best_drift)
 	config.set_value("game", "best_speed", best_speed)
 	config.set_value("tuning", "paint", tuning_paint)
+	config.set_value("tuning", "rim", tuning_rim)
 	config.set_value("tuning", "engine", tuning_engine)
 	config.set_value("tuning", "turbo", tuning_turbo)
 	if _world_dirty or not _is_headless():
@@ -162,3 +165,8 @@ func set_world_choice(region: String, weather: String, atmosphere: String, map: 
 	_world_dirty = true
 	save_settings()
 	changed.emit()
+
+
+func set_rim(value: int) -> void:
+	tuning_rim = clampi(value, 0, 2)
+	save_settings()

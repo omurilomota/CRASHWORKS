@@ -31,7 +31,7 @@ var _service_cooldown: float = 0.0
 var _trip_km: float = 0.0
 var _trip_save_timer: float = 6.0
 var _minimap_timer: float = 0.0
-const PAINT_OPTIONS: Array[String] = ["e0653f", "3f7f86", "e2b04a", "b8bcbf", "2f3438", "b23a48"]
+const PAINT_OPTIONS: Array[String] = ["e0653f", "3f7f86", "e2b04a", "b8bcbf", "2f3438", "b23a48", "2f7a4f", "7a3fb0", "ecebe4", "1f2933", "d94f8a", "6b4a2f"]
 const WEATHER_MODES: Array[String] = ["auto", "clear", "rain", "snow"]
 const ATMOSPHERE_MODES: Array[String] = ["auto", "morning", "golden", "overcast", "dusk", "night"]
 const AUTO_DAY_SECONDS: float = DriveAtmosphere.AUTO_DAY_SECONDS
@@ -764,6 +764,7 @@ func _apply_tuning() -> void:
 		model.set_paint_color(Color(PAINT_OPTIONS[paint_index]))
 	else:
 		model.set_paint_color(Color("e0653f"))
+	model.set_rim_style(Settings.tuning_rim)
 
 
 func _on_tuning_step(kind: String) -> void:
@@ -776,6 +777,8 @@ func _on_tuning_step(kind: String) -> void:
 		Settings.set_tuning(Settings.tuning_paint, (Settings.tuning_engine + 1) % 3, Settings.tuning_turbo)
 	elif kind == "turbo":
 		Settings.set_tuning(Settings.tuning_paint, Settings.tuning_engine, (Settings.tuning_turbo + 1) % 3)
+	elif kind == "rim":
+		Settings.set_rim((Settings.tuning_rim + 1) % 3)
 	_apply_tuning()
 	pause_menu.refresh_tuning()
 	AudioManager.play_ui()
