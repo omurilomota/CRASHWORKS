@@ -27,6 +27,7 @@ var asphalt_material: StandardMaterial3D
 var dirt_material: StandardMaterial3D
 var line_material: StandardMaterial3D
 var scenery_material: StandardMaterial3D
+var lamp_material: StandardMaterial3D
 
 var build_count: int = 0
 var build_ms_total: float = 0.0
@@ -91,6 +92,12 @@ func _setup() -> void:
 	scenery_material.roughness = 0.9
 	scenery_material.metallic = 0.0
 	scenery_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	lamp_material = StandardMaterial3D.new()
+	lamp_material.vertex_color_use_as_albedo = true
+	lamp_material.roughness = 0.35
+	lamp_material.emission_enabled = true
+	lamp_material.emission = Color(1.0, 0.88, 0.62)
+	lamp_material.emission_energy_multiplier = 0.0
 	landmark_material = ShaderMaterial.new()
 	landmark_material.shader = Shader.new()
 	landmark_material.shader.code = """
@@ -349,3 +356,9 @@ func _build_next() -> void:
 		last_build_ms = elapsed
 		build_ms_max = maxf(build_ms_max, elapsed)
 		return
+
+
+## Night look for the street lamps: the lamp heads glow while this is on.
+func set_lamp_glow(on: bool) -> void:
+	if lamp_material != null:
+		lamp_material.emission_energy_multiplier = 2.6 if on else 0.0

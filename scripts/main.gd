@@ -317,6 +317,7 @@ func _update_car_lights() -> void:
 	var low_light: bool = profile == "night" or profile == "dusk" or profile == "overcast"
 	var bad_weather: bool = weather.rain_level > 0.35 or weather.snow_level > 0.35
 	car.set_lights(low_light or bad_weather)
+	world.set_lamp_glow(low_light or bad_weather)
 	var braking: bool = car.brake_input > 0.05 or car.handbrake
 	if braking != _brake_lights_on:
 		_brake_lights_on = braking

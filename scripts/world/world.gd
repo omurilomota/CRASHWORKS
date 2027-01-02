@@ -234,6 +234,11 @@ func surface_for(world_position: Vector3, base_surface: String) -> String:
 
 ## Applies the weather look (0..1 wetness and snow cover) to roads, puddles,
 ## terrain cover and surface names. Both zero restores the dry look.
+func set_lamp_glow(on: bool) -> void:
+	if infinite != null:
+		infinite.set_lamp_glow(on)
+
+
 func set_weather(wet: float, snow: float) -> void:
 	_weather_wet = clampf(wet, 0.0, 1.0)
 	_weather_snow = clampf(snow, 0.0, 1.0)

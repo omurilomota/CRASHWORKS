@@ -706,6 +706,7 @@ func _build_poles(root: Node3D, key: Vector2i) -> void:
 			lamp_col.append(Color(1.0, 1.0, 1.0))
 		lz += lamp_spacing
 	_add_multimesh(root, "LampPosts", _make_lamp_mesh(), lamp_xf, lamp_col, false)
+	_add_lamp_glow(root, lamp_xf)
 
 
 func _add_multimesh(root: Node3D, node_name: String, mesh: ArrayMesh, transforms: Array[Transform3D], colors: Array[Color], shadows: bool) -> void:
@@ -824,6 +825,27 @@ func _make_lamp_mesh() -> ArrayMesh:
 	MeshMerge.box(st, Vector3(0.85, 0.17, 0.32), Transform3D(Basis.IDENTITY, Vector3(2.45, 8.16, 0.0)), Color(0.30, 0.33, 0.36))
 	MeshMerge.box(st, Vector3(0.62, 0.05, 0.24), Transform3D(Basis.IDENTITY, Vector3(2.45, 8.06, 0.0)), Color(1.0, 0.92, 0.70))
 	return MeshMerge.finish(st, world.scenery_material)
+
+
+## Emissive heads over every lamp so the highway reads at night.
+func _add_lamp_glow(root: Node3D, lamp_xf: Array[Transform3D]) -> void:
+	if lamp_xf.is_empty() or world.lamp_material == null:
+		return
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	MeshMerge.box(st, Vector3(0.6, 0.05, 0.24), Transform3D(Basis.IDENTITY, Vector3(2.45, 8.0, 0.0)), Color(1.0, 0.93, 0.74))
+	var mesh: ArrayMesh = MeshMerge.finish(st, world.lamp_material)
+	var mm: MultiMesh = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = lamp_xf.size()
+	for i: int in range(lamp_xf.size()):
+		mm.set_instance_transform(i, lamp_xf[i])
+	var node: MultiMeshInstance3D = MultiMeshInstance3D.new()
+	node.name = "LampGlow"
+	node.multimesh = mm
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(node)
 
 
 func _make_rock_mesh() -> ArrayMesh:
