@@ -85,6 +85,8 @@ var _anchor_smooth: Vector3 = Vector3.ZERO
 var _has_anchor: bool = false
 var _base_look: Dictionary = {}
 var _applied_rain: float = -1.0
+var _flash_left: float = 0.0
+var _flash_next: float = 4.0
 var _applied_snow: float = -1.0
 var _last_env: Dictionary = {}
 
@@ -146,11 +148,39 @@ func _process(delta: float) -> void:
 	if snow_level != _target_snow:
 		snow_level = move_toward(snow_level, _target_snow, _rate * delta)
 	_update_emitters(delta)
+	_update_lightning(delta)
 	if _env_changed_externally():
 		_capture_base_look()
 		_applied_rain = -1.0
 		_applied_snow = -1.0
 	_apply_if_changed()
+
+
+## Storm flashes: short double pulses of sun and ambient light while it rains.
+func flash_now() -> void:
+	_flash_left = 0.22
+
+
+func _update_lightning(delta: float) -> void:
+	if world == null or world.environment == null or world.sun == null:
+		return
+	if _flash_left > 0.0:
+		_flash_left = maxf(0.0, _flash_left - delta)
+		var pulse: float = 0.62 + 0.38 * sin(_flash_left * 68.0)
+		var base_sun: float = _mix_float("sun_energy", _applied_rain, _applied_snow)
+		var base_ambient: float = _mix_float("ambient_energy", _applied_rain, _applied_snow)
+		world.sun.light_energy = base_sun + 2.4 * pulse
+		world.environment.ambient_light_energy = base_ambient + 1.7 * pulse
+		if _flash_left <= 0.0:
+			_applied_rain = -1.0
+		return
+	if rain_level < 0.55:
+		_flash_next = 3.5
+		return
+	_flash_next -= delta
+	if _flash_next <= 0.0:
+		_flash_next = randf_range(4.0, 9.0)
+		_flash_left = 0.22
 
 
 func _build_emitters() -> void:
