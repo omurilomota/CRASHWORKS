@@ -21,6 +21,7 @@ var trip_km: float = 0.0
 var stat_fines: int = 0
 var stat_crashes: int = 0
 var stat_top_kmh: int = 0
+var challenges_done: String = ""
 ## Garage tuning: paint id, engine map (0 econ, 1 normal, 2 sport) and turbo
 ## level (0..2). Applied to the car and saved between sessions.
 var tuning_paint: int = -1
@@ -64,6 +65,7 @@ func load_settings() -> void:
 		stat_fines = maxi(0, int(config.get_value("stats", "fines", stat_fines)))
 		stat_crashes = maxi(0, int(config.get_value("stats", "crashes", stat_crashes)))
 		stat_top_kmh = maxi(0, int(config.get_value("stats", "top_kmh", stat_top_kmh)))
+		challenges_done = str(config.get_value("stats", "challenges", challenges_done))
 
 
 func save_settings() -> void:
@@ -89,6 +91,7 @@ func save_settings() -> void:
 		config.set_value("stats", "fines", stat_fines)
 		config.set_value("stats", "crashes", stat_crashes)
 		config.set_value("stats", "top_kmh", stat_top_kmh)
+		config.set_value("stats", "challenges", challenges_done)
 	config.save(PATH)
 
 

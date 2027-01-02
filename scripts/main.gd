@@ -31,6 +31,8 @@ var _service_cooldown: float = 0.0
 var _trip_km: float = 0.0
 var _trip_save_timer: float = 6.0
 var _minimap_timer: float = 0.0
+var _challenges: DriveChallenges = DriveChallenges.new()
+var _challenge_timer: float = 0.0
 const PAINT_OPTIONS: Array[String] = ["e0653f", "3f7f86", "e2b04a", "b8bcbf", "2f3438", "b23a48", "2f7a4f", "7a3fb0", "ecebe4", "1f2933", "d94f8a", "6b4a2f"]
 const WEATHER_MODES: Array[String] = ["auto", "clear", "rain", "snow"]
 const ATMOSPHERE_MODES: Array[String] = ["auto", "morning", "golden", "overcast", "dusk", "night"]
@@ -262,6 +264,7 @@ func _process(delta: float) -> void:
 	_read_driving_input()
 	_update_trip(delta)
 	_update_minimap(delta)
+	_update_challenges(delta)
 	world.stream_update(car.global_position, car.linear_velocity)
 	_update_auto_climate(delta)
 	_update_car_lights()
@@ -666,6 +669,17 @@ func _on_traffic_event_changed(event_id: String, title: String, _duration: float
 		hud.show_toast(L10n.t("toast_event_end"))
 	else:
 		hud.show_toast(L10n.t("toast_event_start") % title)
+
+
+func _update_challenges(delta: float) -> void:
+	_challenge_timer -= delta
+	if _challenge_timer > 0.0:
+		return
+	_challenge_timer = 1.0
+	Settings.trip_km = _trip_km
+	for id: String in _challenges.evaluate(DriveChallenges.current_stats()):
+		hud.show_toast(L10n.t("toast_challenge") % L10n.t("challenge_%s" % id))
+		AudioManager.play_ui()
 
 
 ## Compact map in the HUD: road polyline, car mark and the nearby landmarks.
