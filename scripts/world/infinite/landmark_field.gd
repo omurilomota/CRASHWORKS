@@ -10,6 +10,8 @@ const JITTER: float = 140.0
 const SITE_RADIUS: float = 52.0
 ## Repair shops along the road (one every ~1.6 km, alternating sides).
 const SERVICE_SPACING: float = 1650.0
+const TOWN_SPACING: float = 2300.0
+const TOWN_RADIUS: float = 60.0
 const SERVICE_RADIUS: float = 15.0
 const WINDOW_COLOR: Color = Color(0.72, 0.82, 0.9, 0.45)
 
@@ -69,6 +71,10 @@ func near_site(x: float, z: float) -> bool:
 
 ## Builds every landmark that belongs to the chunk spanning `chunk_min` with
 ## `chunk_size`, returning the collision boxes (world space) it created.
+func town_z(index: int) -> float:
+	return float(index) * TOWN_SPACING + 1150.0
+
+
 func service_z(index: int) -> float:
 	return float(index) * SERVICE_SPACING + 420.0
 
@@ -108,6 +114,15 @@ func build_chunk(root: Node3D, chunk_min: Vector2, chunk_size: float, height_fn:
 		if z2 < chunk_min.y - 20.0 or z2 > chunk_min.y + chunk_size + 20.0:
 			continue
 		_build_service(root, index, chunk_min.x, chunk_min.x + chunk_size, chunk_min.y, chunk_min.y + chunk_size, height_fn, landmark_material, boxes)
+	var first_town: int = int(floor((center_z - TOWN_RADIUS) / TOWN_SPACING)) - 1
+	var last_town: int = int(ceil((center_z + TOWN_RADIUS) / TOWN_SPACING)) + 1
+	for index: int in range(first_town, last_town + 1):
+		var z3: float = town_z(index)
+		if z3 < chunk_min.y - 30.0 or z3 > chunk_min.y + chunk_size + 30.0:
+			continue
+		if road.highway_factor(z3) > 0.02:
+			continue
+		_build_town(root, index, z3, chunk_min.x, chunk_min.x + chunk_size, chunk_min.y, chunk_min.y + chunk_size, height_fn, landmark_material, boxes)
 	_build_highway(root, chunk_min.x, chunk_min.y, chunk_size, height_fn, landmark_material, boxes)
 	return boxes
 
@@ -153,6 +168,64 @@ func _build_site(root: Node3D, index: int, z: float, x_min: float, x_max: float,
 		if landmark_material != null:
 			node.material_override = landmark_material
 		root.add_child(node)
+
+
+
+## Small town: two rows of houses facing the road plus a paved square with a
+## market hall, a sign and street lamps, at a much coarser spacing than villages.
+func _build_town(root: Node3D, index: int, z: float, x_min: float, x_max: float, z_min: float, z_max: float, height_fn: Callable, landmark_material: Material, boxes: Array[AABB]) -> void:
+	_body_tris = 0
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var biome: String = site_biome(index)
+	var point: Dictionary = road.road_point(z)
+	var pos: Vector3 = point["pos"] as Vector3
+	var right: Vector3 = point["right"] as Vector3
+	var tangent: Vector3 = point["tangent"] as Vector3
+	var yaw: float = atan2(tangent.x, tangent.z)
+	var palette: Dictionary = _palette(biome)
+	var seed_value: int = index * 733 + 11
+	for side: float in [-1.0, 1.0]:
+		for i: int in range(4):
+			var dz: float = (float(i) - 1.5) * 17.0 + (_hash01(seed_value + i * 13 + int(side)) - 0.5) * 3.0
+			var lateral: float = side * (18.0 + _hash01(seed_value + i * 29) * 6.0)
+			var spot: Vector3 = pos + tangent * dz + right * lateral
+			var size: Vector3 = Vector3(8.5 + _hash01(seed_value + i * 37) * 2.0, 3.6 + _hash01(seed_value + i * 43) * 1.4, 9.0 + _hash01(seed_value + i * 47) * 2.4)
+			_house(st, spot, yaw + (_hash01(seed_value + i * 53) - 0.5) * 0.3, size, height_fn, palette, seed_value + i * 61, boxes, x_min, x_max, z_min, z_max)
+	if z >= z_min and z < z_max:
+		var square: Vector3 = pos + tangent * 34.0
+		var square_y: float = float(height_fn.call(square.x, square.z))
+		_box(st, Vector3(square.x, square_y + 0.05, square.z), Vector3(26.0, 0.10, 16.0), yaw, Color(0.52, 0.50, 0.47))
+		var hall_spot: Vector3 = square + right * 17.0 + tangent * 1.0
+		_house(st, hall_spot, yaw, Vector3(12.0, 4.4, 8.0), height_fn, palette, seed_value + 91, boxes, x_min, x_max, z_min, z_max)
+		_town_label(root, hall_spot + Vector3(0.0, 5.6, 0.0) - tangent * 4.8, right, tangent, "MERCADO")
+		for i: int in range(4):
+			var a: float = TAU * float(i) / 4.0 + 0.4
+			var lp: Vector3 = square + Vector3(cos(a) * 11.0, 0.0, sin(a) * 7.0)
+			var ly: float = float(height_fn.call(lp.x, lp.z))
+			_box(st, Vector3(lp.x, ly + 2.2, lp.z), Vector3(0.16, 4.4, 0.16), yaw, Color(0.24, 0.26, 0.29))
+			_box(st, Vector3(lp.x, ly + 4.5, lp.z), Vector3(0.5, 0.2, 0.5), yaw, Color(1.0, 0.92, 0.68))
+	if _body_tris > 0:
+		var node: MeshInstance3D = MeshInstance3D.new()
+		node.name = "Town"
+		node.mesh = st.commit()
+		if landmark_material != null:
+			node.material_override = landmark_material
+		root.add_child(node)
+
+
+func _town_label(root: Node3D, at: Vector3, right: Vector3, tangent: Vector3, text: String) -> void:
+	var label: Label3D = Label3D.new()
+	label.name = "TownSign"
+	label.text = text
+	label.font_size = 96
+	label.pixel_size = 0.9 / 96.0
+	label.modulate = Color(0.98, 0.96, 0.9)
+	label.outline_size = 12
+	label.outline_modulate = Color(0.08, 0.10, 0.14, 0.9)
+	label.shaded = false
+	label.transform = Transform3D(Basis(-right, Vector3.UP, -tangent), at)
+	root.add_child(label)
 
 
 func _build_service(root: Node3D, index: int, x_min: float, x_max: float, z_min: float, z_max: float, height_fn: Callable, landmark_material: Material, boxes: Array[AABB]) -> void:

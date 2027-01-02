@@ -104,6 +104,24 @@ func _run() -> void:
 		worst = maxf(worst, infinite.build_ms_max)
 	_check("build_budget", worst < 12.0, "worst chunk build=%.2f ms" % worst)
 
+	# Town: carried by the same landmark field, with a market sign on the square.
+	var town_z: float = lm.town_z(0)
+	var town_focus: Vector3 = infinite.road_point(town_z)["pos"] as Vector3
+	for i: int in range(30):
+		world.stream_update(town_focus, Vector3(0.0, 0.0, 1.0) if i < 24 else Vector3.ZERO)
+	var town_chunks: int = 0
+	var town_sign: bool = false
+	for key: Vector2i in infinite._loaded.keys():
+		var chunk: Node3D = infinite.chunk_node(key)
+		if chunk == null:
+			continue
+		if chunk.get_node_or_null("Town") != null:
+			town_chunks += 1
+		for child: Node in chunk.get_children():
+			if child is Label3D and (child as Label3D).text == "MERCADO":
+				town_sign = true
+	_check("town_built", town_chunks > 0 and town_sign, "chunks=%d sign=%s z=%.0f" % [town_chunks, str(town_sign), town_z])
+
 	# Determinism: rebuilding a chunk yields the same landmark geometry.
 	var center: Vector2i = Vector2i(0, 0)
 	var first_chunk: Node3D = infinite.chunk_node(center)
