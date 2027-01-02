@@ -34,6 +34,7 @@ var _unit_label: Label
 var _hint_label: Label
 var _toast_label: Label
 var _police_label: Label
+var _minimap: Minimap
 var _mute_button: Button
 var _camera_button: Button
 var _weather_button: Button
@@ -76,6 +77,7 @@ func _ready() -> void:
 	_build_quick_controls()
 	_build_toast()
 	_build_police()
+	_build_minimap()
 	_build_hint()
 	_build_touch()
 	_build_intro()
@@ -501,6 +503,48 @@ func set_camera_mode(mode: String) -> void:
 			_camera_button.text = L10n.t("cam_wide")
 		"hood":
 			_camera_button.text = L10n.t("cam_hood")
+
+
+class Minimap:
+	extends Control
+	var points: PackedVector2Array = PackedVector2Array()
+	var marks: Array = []
+	var car_x: float = 0.0
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.05, 0.07, 0.10, 0.72), true)
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.36, 0.42, 0.50, 0.85), false, 1.5)
+		if points.size() >= 2:
+			draw_polyline(points, Color(0.86, 0.88, 0.92, 0.92), 3.0, true)
+		for mark: Dictionary in marks:
+			draw_circle(mark["p"] as Vector2, 3.5, mark["color"] as Color)
+		draw_circle(Vector2(size.x * 0.5 + car_x, size.y * 0.80), 3.4, Color(1.0, 0.48, 0.22))
+
+
+func _build_minimap() -> void:
+	_minimap = Minimap.new()
+	_minimap.name = "Minimap"
+	_minimap.anchor_left = 1.0
+	_minimap.anchor_top = 1.0
+	_minimap.anchor_right = 1.0
+	_minimap.anchor_bottom = 1.0
+	_minimap.offset_left = -176.0
+	_minimap.offset_top = -348.0
+	_minimap.offset_right = -16.0
+	_minimap.offset_bottom = -218.0
+	_minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_minimap.visible = false
+	add_child(_minimap)
+
+
+func set_minimap(points: PackedVector2Array, marks: Array, car_x: float) -> void:
+	if _minimap == null:
+		return
+	_minimap.points = points
+	_minimap.marks = marks
+	_minimap.car_x = car_x
+	_minimap.visible = points.size() >= 2
+	_minimap.queue_redraw()
 
 
 func _build_police() -> void:

@@ -30,6 +30,7 @@ var speed_score: SpeedScore
 var _service_cooldown: float = 0.0
 var _trip_km: float = 0.0
 var _trip_save_timer: float = 6.0
+var _minimap_timer: float = 0.0
 const PAINT_OPTIONS: Array[String] = ["e0653f", "3f7f86", "e2b04a", "b8bcbf", "2f3438", "b23a48"]
 const WEATHER_MODES: Array[String] = ["auto", "clear", "rain", "snow"]
 const ATMOSPHERE_MODES: Array[String] = ["auto", "morning", "golden", "overcast", "dusk", "night"]
@@ -260,6 +261,7 @@ func _process(delta: float) -> void:
 		return
 	_read_driving_input()
 	_update_trip(delta)
+	_update_minimap(delta)
 	world.stream_update(car.global_position, car.linear_velocity)
 	_update_auto_climate(delta)
 	_update_car_lights()
@@ -664,6 +666,53 @@ func _on_traffic_event_changed(event_id: String, title: String, _duration: float
 		hud.show_toast(L10n.t("toast_event_end"))
 	else:
 		hud.show_toast(L10n.t("toast_event_start") % title)
+
+
+## Compact map in the HUD: road polyline, car mark and the nearby landmarks.
+func _update_minimap(delta: float) -> void:
+	_minimap_timer -= delta
+	if _minimap_timer > 0.0:
+		return
+	_minimap_timer = 0.12
+	if world.infinite == null or world.infinite.road == null:
+		return
+	var road: InfiniteRoadField = world.infinite.road
+	var z0: float = car.global_position.z
+	var x0: float = road.road_x(z0)
+	var size: Vector2 = Vector2(160.0, 130.0)
+	var px_per_m: float = 2.0
+	var pz_per_m: float = 0.62
+	var points: PackedVector2Array = PackedVector2Array()
+	for i: int in range(22):
+		var zz: float = z0 - 60.0 + float(i) * 10.0
+		var sx: float = size.x * 0.5 + (road.road_x(zz) - x0) * px_per_m
+		var sy: float = size.y * 0.80 - (zz - z0) * pz_per_m
+		points.append(Vector2(clampf(sx, 3.0, size.x - 3.0), clampf(sy, 3.0, size.y - 3.0)))
+	var marks: Array = []
+	var lm: Variant = world.infinite.get("landmarks")
+	if lm != null:
+		for i: int in range(-2, 6):
+			var spot: float = 0.0
+			if lm.has_method("service_z"):
+				spot = float(lm.call("service_z", int(floor(z0 / maxf(1.0, float(lm.get("SERVICE_SPACING"))))) + i))
+				_add_minimap_mark(marks, road, z0, x0, spot, Color(0.35, 0.9, 0.55))
+			if lm.has_method("town_z"):
+				spot = float(lm.call("town_z", int(floor(z0 / 2300.0)) + i))
+				_add_minimap_mark(marks, road, z0, x0, spot, Color(0.95, 0.82, 0.35))
+			if lm.has_method("lookout_z"):
+				spot = float(lm.call("lookout_z", int(floor(z0 / 3100.0)) + i))
+				_add_minimap_mark(marks, road, z0, x0, spot, Color(0.45, 0.72, 0.95))
+	hud.set_minimap(points, marks, (car.global_position.x - x0) * px_per_m * 0.0 + (world.infinite.road.lateral(car.global_position.x, z0)) * px_per_m)
+
+
+func _add_minimap_mark(marks: Array, road: InfiniteRoadField, z0: float, x0: float, spot_z: float, color: Color) -> void:
+	var dz: float = spot_z - z0
+	if dz < -55.0 or dz > 130.0:
+		return
+	var size: Vector2 = Vector2(160.0, 130.0)
+	var sx: float = size.x * 0.5 + (road.road_x(spot_z) - x0) * 2.0
+	var sy: float = size.y * 0.80 - dz * 0.62
+	marks.append({"p": Vector2(clampf(sx, 6.0, size.x - 6.0), clampf(sy, 6.0, size.y - 6.0)), "color": color})
 
 
 func _update_trip(delta: float) -> void:
