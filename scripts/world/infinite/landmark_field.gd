@@ -11,6 +11,7 @@ const SITE_RADIUS: float = 52.0
 ## Repair shops along the road (one every ~1.6 km, alternating sides).
 const SERVICE_SPACING: float = 1650.0
 const TOWN_SPACING: float = 2300.0
+const LOOKOUT_SPACING: float = 3100.0
 const TOWN_RADIUS: float = 60.0
 const SERVICE_RADIUS: float = 15.0
 const WINDOW_COLOR: Color = Color(0.72, 0.82, 0.9, 0.45)
@@ -71,6 +72,10 @@ func near_site(x: float, z: float) -> bool:
 
 ## Builds every landmark that belongs to the chunk spanning `chunk_min` with
 ## `chunk_size`, returning the collision boxes (world space) it created.
+func lookout_z(index: int) -> float:
+	return float(index) * LOOKOUT_SPACING + 1900.0
+
+
 func town_z(index: int) -> float:
 	return float(index) * TOWN_SPACING + 1150.0
 
@@ -123,6 +128,15 @@ func build_chunk(root: Node3D, chunk_min: Vector2, chunk_size: float, height_fn:
 		if road.highway_factor(z3) > 0.02:
 			continue
 		_build_town(root, index, z3, chunk_min.x, chunk_min.x + chunk_size, chunk_min.y, chunk_min.y + chunk_size, height_fn, landmark_material, boxes)
+	var first_lookout: int = int(floor((center_z - 30.0) / LOOKOUT_SPACING)) - 1
+	var last_lookout: int = int(ceil((center_z + 30.0) / LOOKOUT_SPACING)) + 1
+	for index: int in range(first_lookout, last_lookout + 1):
+		var z4: float = lookout_z(index)
+		if z4 < chunk_min.y - 30.0 or z4 > chunk_min.y + chunk_size + 30.0:
+			continue
+		if road.highway_factor(z4) > 0.02:
+			continue
+		_build_lookout(root, index, z4, chunk_min.x, chunk_min.x + chunk_size, chunk_min.y, chunk_min.y + chunk_size, height_fn, landmark_material, boxes)
 	_build_highway(root, chunk_min.x, chunk_min.y, chunk_size, height_fn, landmark_material, boxes)
 	return boxes
 
@@ -226,6 +240,60 @@ func _town_label(root: Node3D, at: Vector3, right: Vector3, tangent: Vector3, te
 	label.shaded = false
 	label.transform = Transform3D(Basis(-right, Vector3.UP, -tangent), at)
 	root.add_child(label)
+
+
+
+## Hillside lookout: a gravel pad off the shoulder with a rail, a bench and a sign.
+func _build_lookout(root: Node3D, index: int, z: float, x_min: float, x_max: float, z_min: float, z_max: float, height_fn: Callable, landmark_material: Material, boxes: Array[AABB]) -> void:
+	_body_tris = 0
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var point: Dictionary = road.road_point(z)
+	var pos: Vector3 = point["pos"] as Vector3
+	var right: Vector3 = point["right"] as Vector3
+	var tangent: Vector3 = point["tangent"] as Vector3
+	var yaw: float = atan2(tangent.x, tangent.z)
+	var side: float = 1.0 if _hash01(index * 41 + 3) > 0.5 else -1.0
+	var half: float = road.half_at(z)
+	var spot: Vector3 = pos + right * (side * (half + 9.0))
+	if spot.x < x_min or spot.x >= x_max or spot.z < z_min or spot.z >= z_max:
+		return
+	var ground: float = maxf(float(height_fn.call(spot.x, spot.z)), pos.y - 0.4)
+	var base: Vector3 = Vector3(spot.x, ground, spot.z)
+	var wood: Color = Color(0.62, 0.48, 0.32)
+	var stone: Color = Color(0.58, 0.56, 0.52)
+	# Pad with a skirt so it never floats on a slope.
+	_box(st, base + Vector3(0.0, -1.2, 0.0), Vector3(9.0, 2.4, 11.0), yaw, stone.darkened(0.2))
+	_box(st, base + Vector3(0.0, 0.05, 0.0), Vector3(9.0, 0.12, 11.0), yaw, Color(0.56, 0.54, 0.49))
+	# Rail along the far edge of the pad, facing the view.
+	var far_side: float = side * 4.2
+	for i: int in range(5):
+		var dz: float = (float(i) - 2.0) * 2.4
+		var post: Vector3 = base + right * far_side + tangent * dz
+		_box(st, post + Vector3(0.0, 0.55, 0.0), Vector3(0.12, 1.1, 0.12), yaw, wood)
+		if i > 0:
+			var prev: Vector3 = base + right * far_side + tangent * ((float(i) - 3.0) * 2.4)
+			var mid: Vector3 = (prev + post) * 0.5
+			_box(st, mid + Vector3(0.0, 0.92, 0.0), Vector3(0.08, 0.10, 2.4), yaw, wood)
+	# Bench looking out.
+	var bench: Vector3 = base + right * (side * 2.6)
+	_box(st, bench + Vector3(0.0, 0.42, 0.0), Vector3(0.52, 0.08, 1.7), yaw, wood)
+	_box(st, bench + Vector3(0.0, 0.70, 0.0) - right * side * 0.22, Vector3(0.08, 0.52, 1.7), yaw, wood.lightened(0.1))
+	for bz: float in [-0.62, 0.62]:
+		_box(st, bench + tangent * bz + Vector3(0.0, 0.2, 0.0), Vector3(0.44, 0.4, 0.1), yaw, stone)
+	# Sign post at the road side.
+	var sign_spot: Vector3 = base - right * side * 4.4 + tangent * 3.6
+	_box(st, sign_spot + Vector3(0.0, 1.05, 0.0), Vector3(0.09, 2.1, 0.09), yaw, Color(0.55, 0.59, 0.63))
+	_box(st, sign_spot + Vector3(0.0, 2.32, 0.0), Vector3(1.4, 0.7, 0.07), yaw, Color(0.10, 0.30, 0.52))
+	_town_label(root, sign_spot + Vector3(0.0, 2.32, 0.0) - tangent * 0.1, right, tangent, "MIRANTE")
+	boxes.append(AABB(base - Vector3(4.5, 0.0, 5.5), Vector3(9.0, 2.0, 11.0)))
+	if _body_tris > 0:
+		var node: MeshInstance3D = MeshInstance3D.new()
+		node.name = "Lookout"
+		node.mesh = st.commit()
+		if landmark_material != null:
+			node.material_override = landmark_material
+		root.add_child(node)
 
 
 func _build_service(root: Node3D, index: int, x_min: float, x_max: float, z_min: float, z_max: float, height_fn: Callable, landmark_material: Material, boxes: Array[AABB]) -> void:
