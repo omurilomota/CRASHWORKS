@@ -28,6 +28,8 @@ var drift: DriftScore
 var paused: bool = false
 var speed_score: SpeedScore
 var _service_cooldown: float = 0.0
+var _trip_km: float = 0.0
+var _trip_save_timer: float = 6.0
 const PAINT_OPTIONS: Array[String] = ["e0653f", "3f7f86", "e2b04a", "b8bcbf", "2f3438", "b23a48"]
 const WEATHER_MODES: Array[String] = ["auto", "clear", "rain", "snow"]
 const ATMOSPHERE_MODES: Array[String] = ["auto", "morning", "golden", "overcast", "dusk", "night"]
@@ -43,6 +45,7 @@ var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 
 func _ready() -> void:
+	_trip_km = Settings.trip_km
 	if Engine.is_editor_hint():
 		_preview_in_editor()
 		return
@@ -56,6 +59,9 @@ func _ready() -> void:
 	car.collided.connect(_on_car_collided)
 	car.set_body_style_id(_car_style_id())
 	car.reset_to(world.spawn_transform())
+	if Settings.trip_z > 1.0:
+		var resume: Dictionary = world.infinite.road_point(Settings.trip_z)
+		car.reset_to(world.reset_transform(resume["pos"] as Vector3))
 	damage.health_changed.connect(_on_damage_changed)
 	damage.part_broken.connect(_on_part_broken)
 	damage.setup(car)
@@ -253,6 +259,7 @@ func _process(delta: float) -> void:
 	if paused:
 		return
 	_read_driving_input()
+	_update_trip(delta)
 	world.stream_update(car.global_position, car.linear_velocity)
 	_update_auto_climate(delta)
 	_update_car_lights()
@@ -559,6 +566,7 @@ func cycle_map() -> void:
 	var current: String = world.infinite.map_id if world.infinite != null else DriveMap.DEFAULT_ID
 	var index: int = DriveMap.ORDER.find(current)
 	var next_map: String = DriveMap.ORDER[(index + 1) % DriveMap.ORDER.size()]
+	Settings.trip_z = 0.0
 	AudioManager.play_ui()
 	_on_start_requested(world.region_id, _weather_mode_string(), _atmosphere_mode_string(), Settings.car_style, next_map)
 
@@ -642,6 +650,8 @@ func _on_police_started() -> void:
 
 func _on_police_ended(fined: bool) -> void:
 	hud.set_police_state(false, "")
+	if fined:
+		Settings.stat_fines += 1
 	hud.show_toast(L10n.t("toast_police_fined") if fined else L10n.t("toast_police_lost"))
 
 
@@ -656,7 +666,22 @@ func _on_traffic_event_changed(event_id: String, title: String, _duration: float
 		hud.show_toast(L10n.t("toast_event_start") % title)
 
 
+func _update_trip(delta: float) -> void:
+	_trip_km += car.linear_velocity.length() * delta / 1000.0
+	var kmh: int = int(car.speed_kmh())
+	if kmh > Settings.stat_top_kmh:
+		Settings.stat_top_kmh = kmh
+	_trip_save_timer -= delta
+	if _trip_save_timer <= 0.0:
+		_trip_save_timer = 6.0
+		Settings.trip_z = car.global_position.z
+		Settings.trip_km = _trip_km
+		if DisplayServer.get_name() != "headless":
+			Settings.save_settings()
+
+
 func _on_car_collided(strength: float, world_position: Vector3, kind: String) -> void:
+	Settings.stat_crashes += 1
 	if drift != null:
 		drift.on_collision(strength)
 	if speed_score != null:

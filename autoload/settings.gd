@@ -16,6 +16,11 @@ var car_style: String = "coupe"
 var map_id: String = "open"
 var best_drift: int = 0
 var best_speed: int = 0
+var trip_z: float = 0.0
+var trip_km: float = 0.0
+var stat_fines: int = 0
+var stat_crashes: int = 0
+var stat_top_kmh: int = 0
 ## Garage tuning: paint id, engine map (0 econ, 1 normal, 2 sport) and turbo
 ## level (0..2). Applied to the car and saved between sessions.
 var tuning_paint: int = -1
@@ -52,6 +57,11 @@ func load_settings() -> void:
 		atmosphere_profile = str(config.get_value("world", "atmosphere_profile", atmosphere_profile))
 		car_style = str(config.get_value("world", "car_style", car_style))
 		map_id = DriveMap.resolve(str(config.get_value("world", "map_id", map_id)))
+		trip_z = maxf(0.0, float(config.get_value("trip", "z", trip_z)))
+		trip_km = maxf(0.0, float(config.get_value("trip", "km", trip_km)))
+		stat_fines = maxi(0, int(config.get_value("stats", "fines", stat_fines)))
+		stat_crashes = maxi(0, int(config.get_value("stats", "crashes", stat_crashes)))
+		stat_top_kmh = maxi(0, int(config.get_value("stats", "top_kmh", stat_top_kmh)))
 
 
 func save_settings() -> void:
@@ -71,6 +81,11 @@ func save_settings() -> void:
 		config.set_value("world", "atmosphere_profile", atmosphere_profile)
 		config.set_value("world", "car_style", car_style)
 		config.set_value("world", "map_id", map_id)
+		config.set_value("trip", "z", trip_z)
+		config.set_value("trip", "km", trip_km)
+		config.set_value("stats", "fines", stat_fines)
+		config.set_value("stats", "crashes", stat_crashes)
+		config.set_value("stats", "top_kmh", stat_top_kmh)
 	config.save(PATH)
 
 
